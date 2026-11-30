@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Security &amp; Profile | ThinkBig Lin Cyber</title>
+  <meta name="description" content="Manage your profile, two-step verification, password and sessions." />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = { theme: { extend: {
+      fontFamily: { sans: ['Inter', 'sans-serif'], mono: ['JetBrains Mono', 'monospace'] },
+      colors: { ink: '#0b1220', panel: '#111a2e', line: '#22304d' } } } };
+  </script>
+  <link rel="stylesheet" href="assets/app.css" />
+</head>
+<body class="font-sans text-slate-200 antialiased min-h-screen grid-bg">
+  <header id="appHeader"></header>
+
+  <main class="max-w-6xl mx-auto px-5 py-10">
+    <h1 class="text-3xl font-extrabold text-white">Security &amp; profile</h1>
+    <p class="mt-2 text-slate-400">Protect your account and keep your details up to date.</p>
+
+    <div class="mt-8 grid lg:grid-cols-2 gap-6">
+      <!-- MFA -->
+      <section class="card lg:col-span-2" id="mfaCard">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="text-lg font-bold text-white">Two-step verification (MFA)</h2>
+          <span id="mfaStatus"></span>
+        </div>
+        <p class="mt-2 text-sm text-slate-400">After your password, you also type a 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator or Authy). A stolen password alone is then not enough.</p>
+        <div id="factorList" class="mt-4 space-y-2"></div>
+        <button id="enrollBtn" class="btn btn-primary mt-4">Turn on two-step verification</button>
+
+        <div id="enrollBox" class="hidden mt-6 grid md:grid-cols-2 gap-6 card-ink">
+          <div class="text-center">
+            <p class="text-sm text-slate-300 font-semibold">1. Scan this QR code with your authenticator app</p>
+            <div class="mt-3 inline-block bg-white p-3 rounded-xl"><img id="qrImg" alt="QR code for your authenticator app" class="w-48 h-48" /></div>
+            <p class="mt-3 text-xs text-slate-400">Can’t scan? Enter this key:</p>
+            <div class="mt-1 flex items-center justify-center gap-2">
+              <code id="secret" class="font-mono text-sky-300 text-sm break-all"></code>
+              <button id="copySecret" class="btn btn-ghost btn-sm" type="button">Copy</button>
+            </div>
+          </div>
+          <form id="verifyForm" class="self-center space-y-3" novalidate>
+            <label class="label" for="enrollCode">2. Type the 6-digit code from the app</label>
+            <input id="enrollCode" class="input font-mono text-2xl tracking-[.5em] text-center" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="\d{6}" required />
+            <button class="btn btn-green w-full" type="submit">Verify and turn on</button>
+            <button id="cancelEnroll" class="btn btn-ghost w-full" type="button">Cancel</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- Profile -->
+      <form id="profileForm" class="card space-y-4" novalidate>
+        <h2 class="text-lg font-bold text-white">Profile</h2>
+        <div><label class="label">Email</label><p id="pEmail" class="text-sm text-slate-300"></p></div>
+        <div><label class="label" for="pName">Full name</label><input id="pName" class="input" maxlength="120" required /></div>
+        <div><label class="label" for="pPhone">Phone</label><input id="pPhone" class="input" maxlength="30" /></div>
+        <div><label class="label" for="pOrg">Organization</label><input id="pOrg" class="input" maxlength="120" placeholder="Add your company to request services" /></div>
+        <p class="text-xs text-slate-500">Role: <span id="pRole" class="text-slate-300 font-semibold"></span></p>
+        <button class="btn btn-primary" type="submit">Save profile</button>
+      </form>
+
+      <!-- Password -->
+      <form id="passwordForm" class="card space-y-4" novalidate>
+        <h2 class="text-lg font-bold text-white">Change password</h2>
+        <div><label class="label" for="pwCurrent">Current password</label><input id="pwCurrent" type="password" class="input" autocomplete="current-password" required /></div>
+        <div><label class="label" for="pwNew">New password (12+ characters)</label><input id="pwNew" type="password" class="input" minlength="12" autocomplete="new-password" required /></div>
+        <div><label class="label" for="pwConfirm">Repeat new password</label><input id="pwConfirm" type="password" class="input" minlength="12" autocomplete="new-password" required /></div>
+        <button class="btn btn-primary" type="submit">Change password</button>
+        <p class="text-xs text-slate-500">Your other devices are signed out after the change.</p>
+      </form>
+
+      <!-- Sessions -->
+      <section class="card">
+        <h2 class="text-lg font-bold text-white">Sessions</h2>
+        <p class="mt-2 text-sm text-slate-400">Lost a phone, or used a shared computer? Sign out everywhere, including this browser.</p>
+        <button id="logoutAll" class="btn btn-danger mt-4">Sign out of all devices</button>
+      </section>
+
+      <!-- Log -->
+      <section class="card">
+        <h2 class="text-lg font-bold text-white">Recent security activity</h2>
+        <ul id="log" class="mt-4 space-y-2 text-sm max-h-72 overflow-y-auto"><li class="empty">Loading…</li></ul>
+      </section>
+    </div>
+  </main>
+
+  <footer id="appFooter"></footer>
+  <script src="assets/app.js"></script>
+  <script>
+    const { api, esc, chip, fmtDateTime, toast, busy } = TB;
+    const $ = (id) => document.getElementById(id);
+    let pendingFactor = null;
+    let me = null;
+
+    async function loadMfa() {
+      const mfa = await api('/api/mfa');
+      $('mfaStatus').innerHTML = mfa.enabled ? chip('completed', 'On') : chip('assigned', 'Off');
+      $('enrollBtn').textContent = mfa.enabled ? 'Add a backup device' : 'Turn on two-step verification';
+      $('factorList').innerHTML = mfa.factors.map((f) => `
+        <div class="card-ink flex flex-wrap items-center justify-between gap-3">
+          <div><p class="font-semibold text-white text-sm">${esc(f.name || 'Authenticator app')}</p><p class="text-xs text-slate-500">Added ${fmtDateTime(f.createdAt)}</p></div>
+          <button class="btn btn-danger btn-sm" data-remove="${esc(f.id)}">Remove</button>
+        </div>`).join('');
+    }
+
+    $('enrollBtn').addEventListener('click', (e) => busy(e.target, async () => {
+      const r = await api('/api/mfa/enroll', { method: 'POST', body: {} });
+      pendingFactor = r.factorId;
+      $('qrImg').src = r.qr;
+      $('secret').textContent = r.secret;
+      $('enrollBox').classList.remove('hidden');
+      $('enrollCode').focus();
+    }, 'Preparing…'));
+
+    $('copySecret').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText($('secret').textContent); toast('Key copied.'); } catch { toast('Copy failed — select the key and copy it.', 'error'); }
+    });
+    $('cancelEnroll').addEventListener('click', () => { $('enrollBox').classList.add('hidden'); pendingFactor = null; });
+
+    $('verifyForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await busy(e.target.querySelector('[type=submit]'), async () => {
+        await api('/api/mfa/verify', { method: 'POST', body: { factorId: pendingFactor, code: $('enrollCode').value } });
+        toast('Two-step verification is on. 🎉');
+        $('enrollBox').classList.add('hidden');
+        e.target.reset();
+        await loadMfa();
+        await loadLog();
+      }, 'Verifying…');
+    });
+
+    $('factorList').addEventListener('click', (e) => {
+      const id = e.target.closest('[data-remove]')?.dataset.remove;
+      if (!id || !confirm('Remove this authenticator? If it is your last one, two-step verification will be turned off.')) return;
+      busy(e.target, async () => {
+        await api('/api/mfa/unenroll', { method: 'POST', body: { factorId: id } });
+        toast('Authenticator removed.');
+        await loadMfa();
+      }, 'Removing…');
+    });
+
+    function fillProfile(u) {
+      $('pEmail').textContent = u.email;
+      $('pName').value = u.name || '';
+      $('pPhone').value = u.phone || '';
+      $('pOrg').value = u.org || '';
+      $('pOrg').disabled = u.hasOrg;
+      $('pRole').textContent = u.role;
+    }
+
+    $('profileForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await busy(e.target.querySelector('[type=submit]'), async () => {
+        await api('/api/me', { method: 'PATCH', body: { fullName: $('pName').value, phone: $('pPhone').value, organization: me.hasOrg ? '' : $('pOrg').value } });
+        ({ user: me } = await api('/api/me'));
+        fillProfile(me);
+        toast('Profile saved.');
+      }, 'Saving…');
+    });
+
+    $('passwordForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if ($('pwNew').value.length < 12) return toast('New password must be at least 12 characters.', 'error');
+      if ($('pwNew').value !== $('pwConfirm').value) return toast('Passwords do not match.', 'error');
+      await busy(e.target.querySelector('[type=submit]'), async () => {
+        await api('/api/password', { method: 'POST', body: { current: $('pwCurrent').value, password: $('pwNew').value, confirm: $('pwConfirm').value } });
+        e.target.reset();
+        toast('Password changed.');
+        await loadLog();
+      }, 'Saving…');
+    });
+
+    $('logoutAll').addEventListener('click', (e) => {
+      if (!confirm('Sign out of all devices, including this one?')) return;
+      busy(e.target, async () => {
+        await api('/api/logout-all', { method: 'POST', body: {} });
+        location.href = 'login.html';
+      }, 'Signing out…');
+    });
+
+    async function loadLog() {
+      const { events } = await api('/api/security-log');
+      $('log').innerHTML = events.length ? events.map((ev) => `
+        <li class="card-ink flex items-center justify-between gap-3">
+          <span class="font-semibold text-slate-200">${esc(ev.event.replace(/_/g, ' '))}</span>
+          <span class="text-xs text-slate-500 text-right">${fmtDateTime(ev.created_at)}<br>${esc(ev.ip_address || '')}</span>
+        </li>`).join('') : '<li class="empty">No activity yet.</li>';
+    }
+
+    TB.memberNav('security').then((u) => {
+      me = u;
+      fillProfile(u);
+      loadMfa().catch((e) => toast(e.message, 'error'));
+      loadLog().catch((e) => { $('log').innerHTML = `<li class="empty">${esc(e.message)}</li>`; });
+    }).catch(() => {});
+  </script>
+</body>
+</html>

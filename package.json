@@ -1,14 +1,16 @@
 {
-  "name": "thickbing-lin-cyber",
+  "name": "thinkbig-lin-cyber",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "ThickBing Lin Cyber marketing site with a server-side Exa threat-intel search",
+  "description": "ThinkBig Lin Cyber: learn cybersecurity, short courses, expert support and company security services",
   "scripts": {
     "start": "node server.mjs",
-    "dev": "node server.mjs"
+    "dev": "node server.mjs",
+    "check": "node scripts/check-setup.mjs"
   },
   "dependencies": {
+    "@supabase/supabase-js": "2.119.2",
     "exa-js": "2.25.0",
     "nodemailer": "^10.2.0"
   }

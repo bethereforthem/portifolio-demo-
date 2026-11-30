@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Short Courses | ThinkBig Lin Cyber</title>
+  <meta name="description" content="Short cybersecurity courses and trainings with certificates." />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = { theme: { extend: {
+      fontFamily: { sans: ['Inter', 'sans-serif'], mono: ['JetBrains Mono', 'monospace'] },
+      colors: { ink: '#0b1220', panel: '#111a2e', line: '#22304d' } } } };
+  </script>
+  <link rel="stylesheet" href="assets/app.css" />
+</head>
+<body class="font-sans text-slate-200 antialiased min-h-screen grid-bg">
+  <header id="appHeader"></header>
+
+  <main class="max-w-7xl mx-auto px-5 py-10 space-y-10">
+    <section class="card relative overflow-hidden">
+      <div class="absolute -right-16 -top-16 w-56 h-56 rounded-full bg-gradient-to-br from-sky-400/20 to-emerald-400/20 blur-2xl"></div>
+      <div class="relative max-w-3xl">
+        <span class="text-xs font-mono font-semibold text-sky-400">SHORT COURSES &amp; TRAININGS</span>
+        <h1 class="mt-2 text-3xl sm:text-4xl font-extrabold text-white">Build real cybersecurity skills</h1>
+        <p class="mt-3 text-slate-300">Join a course, follow the lessons at your own pace and earn a certificate that anyone can verify.</p>
+      </div>
+    </section>
+
+    <section id="mySection" class="hidden">
+      <h2 class="text-xl font-bold text-white">My courses</h2>
+      <div id="myCourses" class="mt-5 grid md:grid-cols-2 gap-5"></div>
+    </section>
+
+    <section>
+      <h2 class="text-xl font-bold text-white">All courses</h2>
+      <div id="catalog" class="mt-5 grid md:grid-cols-2 lg:grid-cols-3 gap-5"><p class="empty md:col-span-3">Loading courses…</p></div>
+    </section>
+
+    <section class="grid lg:grid-cols-2 gap-6">
+      <div class="card">
+        <h2 class="text-lg font-bold text-white">Verify a certificate</h2>
+        <p class="text-sm text-slate-400 mt-1">Employers can check that a ThinkBig Lin Cyber certificate is real.</p>
+        <form id="verifyForm" class="mt-4 flex gap-3" novalidate>
+          <label class="sr-only" for="certCode">Certificate code</label>
+          <input id="certCode" class="input font-mono uppercase" maxlength="20" placeholder="e.g. 3F9A1C2B7D4E" required />
+          <button class="btn btn-primary" type="submit">Verify</button>
+        </form>
+        <div id="verifyResult" class="mt-4 text-sm"></div>
+      </div>
+      <div class="card">
+        <h2 class="text-lg font-bold text-white">Are you a trainer?</h2>
+        <p class="text-sm text-slate-400 mt-1">Trainers create courses here. An admin gives the trainer role and publishes new courses after review.</p>
+        <p id="trainerHint" class="text-sm text-slate-300 mt-4">Log in with a trainer account to open the course studio.</p>
+      </div>
+    </section>
+
+    <section id="studio" class="hidden">
+      <h2 class="text-xl font-bold text-white">Course studio</h2>
+      <div class="mt-5 grid lg:grid-cols-3 gap-6">
+        <form id="courseForm" class="card space-y-4" novalidate>
+          <h3 class="font-bold text-white">New course</h3>
+          <div><label class="label" for="cTitle">Title</label><input id="cTitle" class="input" maxlength="200" required /></div>
+          <div><label class="label" for="cDesc">Description</label><textarea id="cDesc" class="input" maxlength="5000"></textarea></div>
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="label" for="cLevel">Level</label><select id="cLevel" class="input"><option value="beginner">Beginner</option><option value="intermediate">Intermediate</option><option value="advanced">Advanced</option></select></div>
+            <div><label class="label" for="cHours">Hours</label><input id="cHours" type="number" min="1" max="500" value="4" class="input" /></div>
+          </div>
+          <div><label class="label" for="cMode">Mode</label><select id="cMode" class="input"><option value="online">Online</option><option value="classroom">Classroom</option></select></div>
+          <button class="btn btn-primary w-full" type="submit">Save course</button>
+        </form>
+        <div id="teaching" class="lg:col-span-2 space-y-4"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer id="appFooter"></footer>
+  <script src="assets/app.js"></script>
+  <script>
+    const { api, esc, chip, fmtDate, toast, busy } = TB;
+    const $ = (id) => document.getElementById(id);
+    let currentUser = null;
+
+    async function loadCatalog() {
+      try {
+        const { courses } = await api('/api/courses');
+        $('catalog').innerHTML = courses.length ? courses.map((c) => `
+          <article class="card flex flex-col">
+            <div class="flex flex-wrap gap-2">${chip(c.level)} ${chip('mode', c.mode)}</div>
+            <h3 class="mt-3 text-lg font-bold text-white">${esc(c.title)}</h3>
+            <p class="mt-2 text-sm text-slate-400 flex-1">${esc(c.description || '')}</p>
+            <p class="mt-4 text-xs text-slate-400 font-mono">${esc(c.duration_hours)} HOURS · ${esc(c.lessons)} LESSONS · ${esc(c.trainer)}</p>
+            <button class="btn btn-primary mt-4" data-join="${esc(c.id)}">Join course</button>
+          </article>`).join('') : '<p class="empty md:col-span-3">New courses are coming soon.</p>';
+      } catch (e) { $('catalog').innerHTML = `<p class="empty md:col-span-3">${esc(e.message)}</p>`; }
+    }
+
+    $('catalog').addEventListener('click', async (e) => {
+      const id = e.target.closest('[data-join]')?.dataset.join;
+      if (!id) return;
+      if (!currentUser) { location.href = 'login.html?next=courses'; return; }
+      await busy(e.target, async () => {
+        await api(`/api/courses/${encodeURIComponent(id)}/enroll`, { method: 'POST', body: {} });
+        location.href = 'course.html?id=' + encodeURIComponent(id);
+      }, 'Joining…');
+    });
+
+    async function loadMine() {
+      const { enrollments } = await api('/api/my/courses');
+      $('mySection').classList.remove('hidden');
+      $('myCourses').innerHTML = enrollments.length ? enrollments.map((e) => `
+        <div class="card">
+          <div class="flex items-center justify-between gap-3">
+            <h3 class="font-bold text-white">${esc(e.course?.title)}</h3>${chip(e.status)}
+          </div>
+          <div class="mt-4 progress"><span style="width:${Number(e.progress) || 0}%"></span></div>
+          <p class="mt-2 text-xs text-slate-400">${esc(e.progress)}% complete · joined ${fmtDate(e.enrolled_at)}</p>
+          ${e.certificate ? `<p class="mt-3 text-sm text-emerald-300">Certificate: <span class="font-mono">${esc(e.certificate.code)}</span></p>` : ''}
+          <a class="btn btn-ghost btn-sm mt-4" href="course.html?id=${encodeURIComponent(e.course?.id)}">${e.status === 'completed' ? 'View course' : 'Continue →'}</a>
+        </div>`).join('') : '<p class="empty md:col-span-2">You have not joined a course yet. Pick one below.</p>';
+    }
+
+    $('verifyForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const code = $('certCode').value.trim();
+      const out = $('verifyResult');
+      if (!code) return;
+      await busy(e.target.querySelector('button'), async () => {
+        try {
+          const { certificate: c } = await api('/api/certificates/' + encodeURIComponent(code));
+          out.innerHTML = `<div class="card-ink border-emerald-400/40"><p class="text-emerald-300 font-bold">✓ Valid certificate</p>
+            <p class="mt-1 text-slate-300">${esc(c.full_name)} completed <strong class="text-white">${esc(c.course_title)}</strong> on ${fmtDate(c.issued_at)}.</p></div>`;
+        } catch (err) {
+          out.innerHTML = `<p class="text-rose-300">${esc(err.message)}</p>`;
+        }
+      }, 'Checking…');
+    });
+
+    // ---- Trainer studio ----
+    async function loadStudio() {
+      $('studio').classList.remove('hidden');
+      $('trainerHint').textContent = 'Your course studio is open below.';
+      const { courses } = await api('/api/teaching');
+      $('teaching').innerHTML = courses.length ? courses.map((c) => `
+        <div class="card">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h3 class="font-bold text-white">${esc(c.title)}</h3>
+            ${c.is_published ? chip('completed', 'Published') : chip('assigned', 'Waiting for admin')}
+          </div>
+          <ol class="mt-3 space-y-1 text-sm text-slate-300 list-decimal list-inside">${c.lessons.map((l) => `<li>${esc(l.title)}</li>`).join('') || '<li class="list-none text-slate-500">No lessons yet.</li>'}</ol>
+          <form class="lessonForm mt-4 grid gap-3" data-course="${esc(c.id)}" novalidate>
+            <input name="title" class="input" maxlength="200" placeholder="New lesson title" required />
+            <textarea name="content" class="input" maxlength="50000" placeholder="Lesson text"></textarea>
+            <label class="text-xs text-slate-400">Optional file (PDF, PNG or JPG, max 5 MB)
+              <input name="file" type="file" accept=".pdf,.png,.jpg,.jpeg" class="mt-1 block text-xs text-slate-300" /></label>
+            <button class="btn btn-ghost btn-sm justify-self-start" type="submit">Add lesson</button>
+          </form>
+          <details class="mt-4">
+            <summary class="cursor-pointer text-sm font-semibold text-sky-300">Add a quiz question</summary>
+            <form class="quizForm mt-3 grid gap-3" data-course="${esc(c.id)}" novalidate>
+              <input name="question" class="input" maxlength="500" placeholder="Question" required />
+              <textarea name="options" class="input" style="min-height:5rem" placeholder="Answer options, one per line (2 to 6)"></textarea>
+              <div class="grid grid-cols-2 gap-3">
+                <label class="text-xs text-slate-400">Correct option number<input name="correct" type="number" min="1" max="6" value="1" class="input mt-1" /></label>
+                <label class="text-xs text-slate-400">Explanation (optional)<input name="explanation" class="input mt-1" maxlength="1000" /></label>
+              </div>
+              <button class="btn btn-ghost btn-sm justify-self-start" type="submit">Add question</button>
+            </form>
+          </details>
+        </div>`).join('') : '<p class="empty card">Create your first course on the left.</p>';
+    }
+
+    $('courseForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await busy(e.target.querySelector('[type=submit]'), async () => {
+        const r = await api('/api/courses', { method: 'POST', body: {
+          title: $('cTitle').value, description: $('cDesc').value, level: $('cLevel').value,
+          durationHours: Number($('cHours').value), mode: $('cMode').value } });
+        toast(r.message);
+        e.target.reset();
+        await loadStudio();
+      }, 'Saving…');
+    });
+
+    $('teaching').addEventListener('submit', async (e) => {
+      const quizForm = e.target.closest('.quizForm');
+      if (quizForm) {
+        e.preventDefault();
+        const f = quizForm.elements;
+        await busy(quizForm.querySelector('[type=submit]'), async () => {
+          await api(`/api/courses/${encodeURIComponent(quizForm.dataset.course)}/quiz-questions`, { method: 'POST', body: {
+            question: f.question.value, options: f.options.value.split('\n'), correctIndex: Number(f.correct.value) - 1, explanation: f.explanation.value } });
+          toast('Quiz question added.');
+          quizForm.reset();
+        }, 'Saving…');
+        return;
+      }
+      const form = e.target.closest('.lessonForm');
+      if (!form) return;
+      e.preventDefault();
+      await busy(form.querySelector('[type=submit]'), async () => {
+        const f = form.elements;
+        const file = await TB.readFile(f.file);
+        await api(`/api/courses/${encodeURIComponent(form.dataset.course)}/lessons`, { method: 'POST', body: {
+          title: f.title.value, content: f.content.value, file } });
+        toast('Lesson added.');
+        await loadStudio();
+      }, 'Uploading…');
+    });
+
+    TB.publicNav('courses').then(async (user) => {
+      currentUser = user;
+      if (!user) return;
+      try { await loadMine(); } catch (e) { toast(e.message, 'error'); }
+      if (['trainer', 'admin'].includes(user.role)) { try { await loadStudio(); } catch (e) { toast(e.message, 'error'); } }
+      else $('trainerHint').textContent = 'Want to teach? Contact us and an admin can give your account the trainer role.';
+    });
+    loadCatalog();
+  </script>
+</body>
+</html>

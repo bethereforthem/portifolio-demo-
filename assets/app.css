@@ -1,0 +1,55 @@
+/* Shared styles for the ThinkBig Lin Cyber member and learning pages. */
+body { background: #0b1220; }
+.grid-bg {
+  background-image: linear-gradient(rgba(255,255,255,.04) 1px, transparent 1px),
+                    linear-gradient(90deg, rgba(255,255,255,.04) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+.card { background: #111a2e; border: 1px solid #22304d; border-radius: 1rem; padding: 1.5rem; }
+.card-ink { background: #0b1220; border: 1px solid #22304d; border-radius: .75rem; padding: 1rem; }
+.label { display: block; font-size: .75rem; font-weight: 600; color: #94a3b8; margin-bottom: .35rem; letter-spacing: .02em; }
+.input {
+  width: 100%; background: #0b1220; border: 1px solid #22304d; border-radius: .6rem;
+  padding: .65rem .85rem; color: #fff; font-size: .9rem; outline: none; transition: border-color .15s, box-shadow .15s;
+}
+.input:focus { border-color: #38bdf8; box-shadow: 0 0 0 3px rgba(56,189,248,.18); }
+.input option { background: #0b1220; }
+textarea.input { min-height: 7rem; resize: vertical; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
+  padding: .6rem 1.1rem; border-radius: .6rem; font-weight: 700; font-size: .875rem;
+  transition: background .15s, border-color .15s, color .15s, opacity .15s; cursor: pointer; white-space: nowrap;
+}
+.btn:disabled { opacity: .55; cursor: not-allowed; }
+.btn-primary { background: #0ea5e9; color: #0b1220; }
+.btn-primary:hover:not(:disabled) { background: #38bdf8; }
+.btn-green { background: #10b981; color: #0b1220; }
+.btn-green:hover:not(:disabled) { background: #34d399; }
+.btn-ghost { border: 1px solid #22304d; color: #e2e8f0; background: transparent; }
+.btn-ghost:hover:not(:disabled) { border-color: #38bdf8; color: #7dd3fc; }
+.btn-danger { border: 1px solid rgba(244,63,94,.5); color: #fda4af; background: transparent; }
+.btn-danger:hover:not(:disabled) { background: rgba(244,63,94,.12); }
+.btn-sm { padding: .35rem .7rem; font-size: .78rem; }
+.chip { display: inline-flex; align-items: center; gap: .3rem; font-size: .7rem; font-weight: 700; padding: .15rem .55rem; border-radius: 999px; border: 1px solid; text-transform: capitalize; }
+.chip-sky { color: #7dd3fc; border-color: rgba(56,189,248,.4); background: rgba(56,189,248,.1); }
+.chip-green { color: #6ee7b7; border-color: rgba(52,211,153,.4); background: rgba(52,211,153,.1); }
+.chip-amber { color: #fcd34d; border-color: rgba(251,191,36,.4); background: rgba(251,191,36,.1); }
+.chip-red { color: #fda4af; border-color: rgba(244,63,94,.4); background: rgba(244,63,94,.1); }
+.chip-slate { color: #cbd5e1; border-color: #334155; background: rgba(148,163,184,.08); }
+.tab { padding: .5rem 1rem; border-radius: .6rem; font-weight: 600; font-size: .85rem; color: #94a3b8; border: 1px solid transparent; }
+.tab:hover { color: #e2e8f0; }
+.tab.active { color: #fff; background: #111a2e; border-color: #22304d; }
+.nav-link { padding: .4rem .7rem; border-radius: .5rem; color: #cbd5e1; font-size: .85rem; font-weight: 600; }
+.nav-link:hover { color: #38bdf8; }
+.nav-link.active { color: #fff; background: #111a2e; border: 1px solid #22304d; }
+.progress { height: .5rem; border-radius: 999px; background: #22304d; overflow: hidden; }
+.progress > span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #38bdf8, #34d399); }
+.prose-tb p { margin: 0 0 .9rem; line-height: 1.75; color: #cbd5e1; }
+.empty { text-align: center; color: #64748b; font-size: .9rem; padding: 2rem 1rem; }
+#toast { position: fixed; right: 1rem; bottom: 1rem; z-index: 100; max-width: 22rem; }
+.toast-item { margin-top: .5rem; padding: .8rem 1rem; border-radius: .75rem; font-size: .875rem; font-weight: 600; border: 1px solid; backdrop-filter: blur(6px); }
+.toast-ok { background: rgba(16,185,129,.15); border-color: rgba(52,211,153,.45); color: #a7f3d0; }
+.toast-error { background: rgba(244,63,94,.15); border-color: rgba(244,63,94,.45); color: #fecdd3; }
+dialog.modal { background: #111a2e; color: #e2e8f0; border: 1px solid #22304d; border-radius: 1rem; padding: 0; width: min(46rem, calc(100% - 2rem)); max-height: calc(100% - 2rem); }
+dialog.modal::backdrop { background: rgba(2,6,23,.75); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

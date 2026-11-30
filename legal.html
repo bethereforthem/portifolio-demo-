@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy, Terms &amp; Security | ThinkBig Lin Cyber</title>
+  <meta name="description" content="How ThinkBig Lin Cyber protects your data, the terms of use and our security practices." />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = { theme: { extend: {
+      fontFamily: { sans: ['Inter', 'sans-serif'], mono: ['JetBrains Mono', 'monospace'] },
+      colors: { ink: '#0b1220', panel: '#111a2e', line: '#22304d' } } } };
+  </script>
+  <link rel="stylesheet" href="assets/app.css" />
+</head>
+<body class="font-sans text-slate-200 antialiased min-h-screen grid-bg">
+  <header id="appHeader"></header>
+
+  <main class="max-w-4xl mx-auto px-5 py-10 space-y-8">
+    <nav class="flex flex-wrap gap-2 text-sm" aria-label="Sections">
+      <a href="#privacy" class="tab">Privacy Policy</a>
+      <a href="#terms" class="tab">Terms of Service</a>
+      <a href="#security" class="tab">Security</a>
+    </nav>
+
+    <section id="privacy" class="card prose-tb scroll-mt-24">
+      <h1 class="text-2xl font-extrabold text-white mb-4">Privacy Policy</h1>
+      <p><strong class="text-white">What we collect.</strong> Your name, email, phone and organization when you register; the courses you join and your progress; the issues, replies and files you share; and security events such as logins.</p>
+      <p><strong class="text-white">Why.</strong> To run your account, deliver courses and certificates, connect you with experts, provide company services, and protect the platform from misuse.</p>
+      <p><strong class="text-white">Who can see it.</strong> Private issues and evidence are visible only to you, the assigned verified expert and our admins. Company requests and pen-test reports are visible only to people from that company, the assigned team and admins. We never sell your data.</p>
+      <p><strong class="text-white">Your choices.</strong> You can update your profile at any time in Security &amp; profile. To delete your account and data, email <a class="text-sky-400 hover:underline" href="mailto:hello@thinkbiglincyber.com">hello@thinkbiglincyber.com</a>.</p>
+    </section>
+
+    <section id="terms" class="card prose-tb scroll-mt-24">
+      <h2 class="text-2xl font-extrabold text-white mb-4">Terms of Service</h2>
+      <p>Use the platform lawfully and respectfully. Do not post passwords, other people’s personal data, malware or illegal content.</p>
+      <p>Only request testing of systems you own or have written permission to test. Every penetration test starts only after the scope and permission are confirmed in writing.</p>
+      <p>Advice from experts in the community is given in good faith. For urgent incidents, also contact your bank, your provider or the police where needed.</p>
+      <p>Certificates show that a course was completed on this platform. Misusing or copying certificates is not allowed.</p>
+    </section>
+
+    <section id="security" class="card prose-tb scroll-mt-24">
+      <h2 class="text-2xl font-extrabold text-white mb-4">Security</h2>
+      <p>Passwords are stored only as secure hashes, all traffic uses HTTPS, and sessions are kept in HttpOnly cookies. You can turn on two-step verification (MFA) with an authenticator app, and admins must use it.</p>
+      <p>Every database table is protected by Row Level Security, so each person can reach only the data they are allowed to see. Files are kept in private storage and opened through short-lived links.</p>
+      <p><strong class="text-white">Found a vulnerability?</strong> Please report it privately to <a class="text-sky-400 hover:underline" href="mailto:hello@thinkbiglincyber.com?subject=Security%20report">hello@thinkbiglincyber.com</a>. Do not test other users’ accounts or data.</p>
+    </section>
+  </main>
+
+  <footer id="appFooter"></footer>
+  <script src="assets/app.js"></script>
+  <script>TB.publicNav('legal');</script>
+</body>
+</html>

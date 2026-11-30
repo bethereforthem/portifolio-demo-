@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Member Dashboard | ThickBing Lin Cyber</title>
-  <meta name="description" content="Your ThickBing Lin Cyber member security dashboard." />
+  <title>Member Dashboard | ThinkBig Lin Cyber</title>
+  <meta name="description" content="Your ThinkBig Lin Cyber member security dashboard." />
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
   <script>
@@ -17,6 +17,7 @@
       }
     }
   </script>
+  <link rel="stylesheet" href="assets/app.css" />
   <style>
     body { background: #0b1220; }
     .grid-bg { background-image: linear-gradient(rgba(255,255,255,.04) 1px, transparent 1px),
@@ -29,24 +30,13 @@
 </head>
 <body class="font-sans text-slate-200 antialiased min-h-screen grid-bg">
 
-  <!-- NAV -->
-  <header class="sticky top-0 z-50 backdrop-blur bg-ink/85 border-b border-line">
-    <nav class="max-w-7xl mx-auto px-5 h-16 flex items-center justify-between">
-      <a href="index.html" class="flex items-center gap-2 font-extrabold text-lg text-white tracking-tight">
-        <span class="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-400 to-emerald-500 flex items-center justify-center">
-          <svg class="w-5 h-5 text-ink" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2 4 5.5v6.1C4 16.7 7.4 21 12 22c4.6-1 8-5.3 8-10.4V5.5L12 2Zm0 4.5a3 3 0 0 1 3 3v1.2h1.8v4.6H7.2v-4.6H9V9.5a3 3 0 0 1 3-3Zm0 1.5a1.5 1.5 0 0 0-1.5 1.5v.9h3v-.9A1.5 1.5 0 0 0 12 8Z"/></svg>
-        </span>
-        ThickBing <span class="text-sky-400">Lin Cyber</span>
-      </a>
-      <div class="flex items-center gap-3 text-sm font-medium">
-        <a href="index.html" class="hidden sm:block text-slate-300 hover:text-sky-400 transition">Home</a>
-        <span id="navName" class="hidden sm:block text-slate-400"></span>
-        <button id="logoutBtn" class="px-4 py-2 rounded-lg border border-line hover:border-rose-400 hover:text-rose-300 text-white font-semibold transition">Log Out</button>
-      </div>
-    </nav>
-  </header>
+  <header id="appHeader"></header>
 
   <main class="max-w-7xl mx-auto px-5 py-10">
+    <div id="mfaBanner" class="hidden mb-6 rounded-xl border border-amber-400/40 bg-amber-400/10 p-4 text-sm text-amber-200 flex flex-wrap items-center justify-between gap-3">
+      <span><strong>Protect your account:</strong> turn on two-step verification (MFA) so a stolen password is not enough.</span>
+      <a href="security.html" class="btn btn-sm bg-amber-400 text-ink hover:bg-amber-300">Turn on MFA</a>
+    </div>
     <!-- welcome -->
     <div class="rounded-2xl border border-line bg-panel/70 backdrop-blur p-7 sm:p-9 relative overflow-hidden">
       <div class="absolute -right-16 -top-16 w-56 h-56 rounded-full bg-gradient-to-br from-sky-400/20 to-emerald-400/20 blur-2xl"></div>
@@ -94,7 +84,7 @@
             <div class="text-xs font-mono text-slate-400 font-semibold">SUBSCRIBED SERVICE</div>
             <div id="serviceName" class="mt-1 text-lg font-extrabold text-white">—</div>
           </div>
-          <span class="px-4 py-2 rounded-lg bg-emerald-400/15 border border-emerald-400/40 text-emerald-300 text-sm font-bold">Active</span>
+          <div class="flex items-center gap-3"><span id="serviceStatus"></span><a href="services.html" class="btn btn-ghost btn-sm">Manage requests</a></div>
         </div>
       </div>
 
@@ -103,9 +93,9 @@
           <h2 class="text-lg font-bold text-white">Security Posture</h2>
           <ul class="mt-4 space-y-3 text-sm">
             <li class="flex items-center gap-3"><span class="w-6 h-6 rounded-full bg-emerald-400/15 border border-emerald-400/40 flex items-center justify-center text-emerald-400 text-xs font-bold">✓</span> 24/7 SOC monitoring active</li>
-            <li class="flex items-center gap-3"><span class="w-6 h-6 rounded-full bg-emerald-400/15 border border-emerald-400/40 flex items-center justify-center text-emerald-400 text-xs font-bold">✓</span> Credentials stored hashed (scrypt)</li>
-            <li class="flex items-center gap-3"><span class="w-6 h-6 rounded-full bg-emerald-400/15 border border-emerald-400/40 flex items-center justify-center text-emerald-400 text-xs font-bold">✓</span> HttpOnly session cookie</li>
-            <li class="flex items-center gap-3"><span class="w-6 h-6 rounded-full bg-emerald-400/15 border border-emerald-400/40 flex items-center justify-center text-emerald-400 text-xs font-bold">✓</span> Login brute-force throttling</li>
+            <li class="flex items-center gap-3"><span class="w-6 h-6 rounded-full bg-emerald-400/15 border border-emerald-400/40 flex items-center justify-center text-emerald-400 text-xs font-bold">✓</span> Password stored as a secure hash (Supabase Auth)</li>
+            <li class="flex items-center gap-3"><span class="w-6 h-6 rounded-full bg-emerald-400/15 border border-emerald-400/40 flex items-center justify-center text-emerald-400 text-xs font-bold">✓</span> HttpOnly session cookies, auto-renewed</li>
+            <li class="flex items-center gap-3"><span class="w-6 h-6 rounded-full bg-emerald-400/15 border border-emerald-400/40 flex items-center justify-center text-emerald-400 text-xs font-bold">✓</span> Row Level Security on all data</li>
           </ul>
         </div>
         <div class="bg-panel border border-line rounded-2xl p-7 text-center">
@@ -113,58 +103,76 @@
             <svg class="w-6 h-6 text-sky-300" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2 4 5.5v6.1C4 16.7 7.4 21 12 22c4.6-1 8-5.3 8-10.4V5.5L12 2Z"/></svg>
           </div>
           <p class="mt-3 text-sm text-slate-300">Your free vulnerability assessment is ready to schedule.</p>
-          <a href="index.html#contact" class="mt-4 inline-block w-full px-4 py-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-ink font-bold text-sm transition">Book Assessment</a>
+          <button id="bookBtn" class="mt-4 w-full px-4 py-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-ink font-bold text-sm transition">Book Assessment</button>
         </div>
       </div>
     </div>
+
+    <!-- modules -->
+    <section class="mt-8">
+      <h2 class="text-lg font-bold text-white">Your ThinkBig Lin Cyber tools</h2>
+      <div class="mt-4 grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <a href="learn.html" class="card hover:border-emerald-400/60 transition"><p class="text-xs font-mono text-emerald-400 font-semibold">LEARN</p><p class="mt-2 font-bold text-white">Learning hub</p><p class="mt-1 text-sm text-slate-400">Simple articles and live threat alerts.</p></a>
+        <a href="courses.html" class="card hover:border-sky-400/60 transition"><p class="text-xs font-mono text-sky-400 font-semibold">TRAIN</p><p class="mt-2 font-bold text-white">Short courses</p><p class="mt-1 text-sm text-slate-400" id="courseInfo">Join a course and earn a certificate.</p></a>
+        <a href="support.html" class="card hover:border-amber-400/60 transition"><p class="text-xs font-mono text-amber-400 font-semibold">SUPPORT</p><p class="mt-2 font-bold text-white">Expert help</p><p class="mt-1 text-sm text-slate-400">Share a cyber problem with verified experts.</p></a>
+        <a href="services.html" class="card hover:border-sky-400/60 transition"><p class="text-xs font-mono text-sky-400 font-semibold">SERVICES</p><p class="mt-2 font-bold text-white">Company services</p><p class="mt-1 text-sm text-slate-400">Pen testing requests and reports.</p></a>
+      </div>
+    </section>
+
+    <section class="mt-8 card">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-lg font-bold text-white">My upcoming events</h2>
+        <a href="events.html" class="btn btn-ghost btn-sm">Browse events</a>
+      </div>
+      <ul id="myEvents" class="mt-4 space-y-2 text-sm"><li class="empty">Loading…</li></ul>
+    </section>
   </main>
 
-  <footer class="border-t border-line mt-6">
-    <div class="max-w-7xl mx-auto px-5 py-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
-      <p>&copy; <span id="year"></span> ThickBing Lin Cyber. All rights reserved.</p>
-      <p class="flex gap-5"><a href="index.html#services" class="hover:text-sky-400 transition">Services</a><a href="index.html#contact" class="hover:text-sky-400 transition">Contact</a></p>
-    </div>
-  </footer>
+  <footer id="appFooter"></footer>
 
+  <script src="assets/app.js"></script>
   <script>
-    document.getElementById('year').textContent = new Date().getFullYear();
+    const $ = (id) => document.getElementById(id);
+    const STATUS_LABEL = { new: 'Requested', quoted: 'Quote sent', in_progress: 'In progress', done: 'Completed' };
 
-    const SERVICE_NAMES = {
-      soc: '24/7 Threat Monitoring (SOC)',
-      pentest: 'Penetration Testing',
-      cloud: 'Cloud Security',
-      network: 'Network Defense',
-      data: 'Data Protection & Compliance',
-      training: 'Security Awareness Training',
-      all: 'Full Suite — All Services'
-    };
-
-    async function loadSession() {
-      try {
-        const res = await fetch('/api/me', { cache: 'no-store' });
-        if (res.status === 401) { window.location.replace('login.html?next=dashboard'); return; }
-        const data = await res.json();
-        const u = data.user || {};
-        document.getElementById('userName').textContent = u.name || 'member';
-        document.getElementById('navName').textContent = u.name || '';
-        document.getElementById('userEmail').textContent = u.email || '';
-        document.getElementById('fullName').textContent = u.name || '—';
-        document.getElementById('orgName').textContent = u.org || '—';
-        document.getElementById('userPhone').textContent = u.phone || '—';
-        document.getElementById('serviceName').textContent = SERVICE_NAMES[u.service] || u.service || '—';
-        document.getElementById('memberSince').textContent = u.createdAt
-          ? new Date(u.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })
-          : '—';
-      } catch {
-        document.getElementById('userName').textContent = 'member';
-      }
+    function show(u) {
+      $('userName').textContent = u.name || 'member';
+      $('userEmail').textContent = u.email || '';
+      $('fullName').textContent = u.name || '—';
+      $('orgName').textContent = u.org || '—';
+      $('userPhone').textContent = u.phone || '—';
+      $('serviceName').textContent = u.service || 'No service requested yet';
+      $('serviceStatus').innerHTML = u.serviceStatus ? TB.chip(u.serviceStatus, STATUS_LABEL[u.serviceStatus]) : '';
+      $('memberSince').textContent = TB.fmtDate(u.createdAt);
+      $('mfaBanner').classList.toggle('hidden', u.mfa.enabled);
     }
-    loadSession();
 
-    document.getElementById('logoutBtn').addEventListener('click', async () => {
-      try { await fetch('/api/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); } catch {}
-      window.location.href = 'login.html';
-    });
+    TB.memberNav('dashboard').then(async (user) => {
+      show(user);
+      try {
+        const { events } = await TB.api('/api/my/events');
+        $('myEvents').innerHTML = events.length ? events.map((ev) => `
+          <li class="card-ink flex flex-wrap items-center justify-between gap-3">
+            <span><strong class="text-white">${TB.esc(ev.title)}</strong> <span class="text-slate-400">· ${TB.esc(ev.location)}</span></span>
+            <span class="text-xs text-sky-300">${TB.fmtDateTime(ev.starts_at)}</span>
+          </li>`).join('') : '<li class="empty">You are not registered for any event yet.</li>';
+      } catch { $('myEvents').innerHTML = '<li class="empty">Could not load events.</li>'; }
+      try {
+        const { enrollments } = await TB.api('/api/my/courses');
+        if (enrollments.length) {
+          const done = enrollments.filter((e) => e.status === 'completed').length;
+          $('courseInfo').textContent = `${enrollments.length} course(s) joined · ${done} completed`;
+        }
+      } catch {}
+    }).catch(() => {});
+
+    $('bookBtn').addEventListener('click', (e) => TB.busy(e.target, async () => {
+      await TB.api('/api/service-requests', { method: 'POST', body: {
+        serviceSlug: 'pentest', scope: 'Free vulnerability assessment requested from the member dashboard.' } });
+      TB.toast('Assessment booked! Our team will contact you to agree on a date.');
+      const { user } = await TB.api('/api/me');
+      show(user);
+    }, 'Booking…'));
   </script>
 </body>
 </html>

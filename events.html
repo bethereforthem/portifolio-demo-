@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Events &amp; Webinars | ThinkBig Lin Cyber</title>
+  <meta name="description" content="Upcoming cybersecurity webinars, workshops and trainings." />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = { theme: { extend: {
+      fontFamily: { sans: ['Inter', 'sans-serif'], mono: ['JetBrains Mono', 'monospace'] },
+      colors: { ink: '#0b1220', panel: '#111a2e', line: '#22304d' } } } };
+  </script>
+  <link rel="stylesheet" href="assets/app.css" />
+</head>
+<body class="font-sans text-slate-200 antialiased min-h-screen grid-bg">
+  <header id="appHeader"></header>
+
+  <main class="max-w-7xl mx-auto px-5 py-10">
+    <section class="card relative overflow-hidden">
+      <div class="absolute -right-16 -top-16 w-56 h-56 rounded-full bg-gradient-to-br from-sky-400/20 to-emerald-400/20 blur-2xl"></div>
+      <div class="relative max-w-3xl">
+        <span class="text-xs font-mono font-semibold text-emerald-400">EVENTS &amp; WEBINARS</span>
+        <h1 class="mt-2 text-3xl sm:text-4xl font-extrabold text-white">Learn live with our experts</h1>
+        <p class="mt-3 text-slate-300">Free webinars, hands-on workshops and classroom trainings. Seats are limited — register to save yours.</p>
+      </div>
+    </section>
+
+    <div class="mt-8 flex flex-wrap gap-1" id="kindTabs">
+      <button class="tab active" data-kind="">All</button>
+      <button class="tab" data-kind="webinar">Webinars</button>
+      <button class="tab" data-kind="workshop">Workshops</button>
+      <button class="tab" data-kind="training">Trainings</button>
+      <button class="tab" data-kind="conference">Conferences</button>
+    </div>
+    <div id="events" class="mt-5 grid md:grid-cols-2 gap-5"><p class="empty md:col-span-2">Loading events…</p></div>
+  </main>
+
+  <footer id="appFooter"></footer>
+  <script src="assets/app.js"></script>
+  <script>
+    const { api, esc, chip, toast, busy } = TB;
+    let all = [];
+    let kind = '';
+    let signedIn = false;
+    const when = (d) => new Date(d).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+    function render() {
+      const list = all.filter((e) => !kind || e.kind === kind);
+      document.getElementById('events').innerHTML = list.length ? list.map((e) => {
+        const full = e.seatsLeft <= 0 && !e.registered;
+        const past = new Date(e.starts_at) < new Date();
+        return `
+        <article class="card flex flex-col">
+          <div class="flex flex-wrap items-center gap-2">${chip('kind', e.kind)} ${e.registered ? chip('completed', '✓ You are registered') : ''} ${full ? chip('high', 'Full') : ''}</div>
+          <h2 class="mt-3 text-xl font-bold text-white">${esc(e.title)}</h2>
+          <p class="mt-2 text-sm text-slate-400 flex-1">${esc(e.description || '')}</p>
+          <dl class="mt-4 grid grid-cols-2 gap-3 text-sm">
+            <div class="card-ink"><dt class="text-xs font-mono text-sky-400">WHEN</dt><dd class="mt-1 text-white">${esc(when(e.starts_at))}</dd></div>
+            <div class="card-ink"><dt class="text-xs font-mono text-emerald-400">WHERE</dt><dd class="mt-1 text-white">${esc(e.location)}</dd></div>
+            <div class="card-ink"><dt class="text-xs font-mono text-amber-400">DURATION</dt><dd class="mt-1 text-white">${esc(e.duration_minutes)} minutes</dd></div>
+            <div class="card-ink"><dt class="text-xs font-mono text-sky-400">SEATS LEFT</dt><dd class="mt-1 text-white">${esc(e.seatsLeft)} of ${esc(e.capacity)}</dd></div>
+          </dl>
+          <div class="mt-4">
+            ${past ? '<span class="text-sm text-slate-500">This event has started.</span>'
+              : e.registered ? `<button class="btn btn-danger" data-cancel="${esc(e.id)}">Cancel my registration</button>`
+              : full ? '<button class="btn btn-ghost" disabled>No seats left</button>'
+              : `<button class="btn btn-primary" data-register="${esc(e.id)}">${signedIn ? 'Register — it’s free' : 'Log in to register'}</button>`}
+          </div>
+        </article>`;
+      }).join('') : '<p class="empty md:col-span-2 card">No upcoming events of this type.</p>';
+    }
+
+    async function load() {
+      try {
+        const data = await api('/api/events');
+        all = data.events;
+        signedIn = data.signedIn;
+        render();
+      } catch (e) { document.getElementById('events').innerHTML = `<p class="empty md:col-span-2 card">${esc(e.message)}</p>`; }
+    }
+
+    document.getElementById('kindTabs').addEventListener('click', (e) => {
+      const tab = e.target.closest('[data-kind]');
+      if (!tab) return;
+      kind = tab.dataset.kind;
+      document.querySelectorAll('#kindTabs .tab').forEach((t) => t.classList.toggle('active', t === tab));
+      render();
+    });
+
+    document.getElementById('events').addEventListener('click', (e) => {
+      const reg = e.target.closest('[data-register]');
+      const cancel = e.target.closest('[data-cancel]');
+      if (reg) {
+        if (!signedIn) { location.href = 'login.html?next=events'; return; }
+        busy(reg, async () => {
+          await api(`/api/events/${encodeURIComponent(reg.dataset.register)}/register`, { method: 'POST', body: {} });
+          toast('You are registered! Check your notifications for the details.');
+          await load();
+        }, 'Registering…');
+      }
+      if (cancel && confirm('Cancel your registration?')) {
+        busy(cancel, async () => {
+          await api(`/api/events/${encodeURIComponent(cancel.dataset.cancel)}/register`, { method: 'DELETE' });
+          toast('Registration cancelled.');
+          await load();
+        }, 'Cancelling…');
+      }
+    });
+
+    TB.publicNav('events').then(load);
+  </script>
+</body>
+</html>

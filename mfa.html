@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Two-Step Verification | ThinkBig Lin Cyber</title>
+  <meta name="description" content="Enter the code from your authenticator app." />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = { theme: { extend: {
+      fontFamily: { sans: ['Inter', 'sans-serif'], mono: ['JetBrains Mono', 'monospace'] },
+      colors: { ink: '#0b1220', panel: '#111a2e', line: '#22304d' } } } };
+  </script>
+  <link rel="stylesheet" href="assets/app.css" />
+</head>
+<body class="font-sans text-slate-200 antialiased min-h-screen grid-bg flex flex-col">
+  <main class="flex-1 flex items-center justify-center px-5 py-12">
+    <div class="card w-full max-w-md text-center">
+      <a href="index.html" class="inline-flex items-center gap-2 font-extrabold text-lg text-white">
+        <span class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-400 to-emerald-500 flex items-center justify-center">
+          <svg class="w-6 h-6 text-ink" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2 4 5.5v6.1C4 16.7 7.4 21 12 22c4.6-1 8-5.3 8-10.4V5.5L12 2Z"/></svg>
+        </span>
+      </a>
+      <h1 class="mt-4 text-2xl font-extrabold text-white">Enter your 6-digit code</h1>
+      <p class="mt-2 text-sm text-slate-400">Open your authenticator app and type the code for ThinkBig Lin Cyber.</p>
+      <form id="codeForm" class="mt-6 space-y-4" novalidate>
+        <label class="sr-only" for="code">6-digit code</label>
+        <input id="code" class="input font-mono text-3xl tracking-[.5em] text-center" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="\d{6}" autofocus required />
+        <p id="err" class="hidden text-sm text-rose-300"></p>
+        <button class="btn btn-primary w-full" type="submit">Verify</button>
+      </form>
+      <div class="mt-6 flex justify-between text-xs">
+        <button id="otherAccount" class="text-sky-400 hover:underline">Log in with another account</button>
+        <a href="mailto:hello@thinkbiglincyber.com?subject=Lost%20authenticator" class="text-slate-400 hover:text-sky-400">Lost your device?</a>
+      </div>
+    </div>
+  </main>
+  <script src="assets/app.js"></script>
+  <script>
+    const wanted = TB.safeNext(new URLSearchParams(location.search).get('next'));
+    const next = wanted === 'course' ? 'courses' : wanted;
+    const form = document.getElementById('codeForm');
+    const err = document.getElementById('err');
+
+    // Already verified, or MFA not turned on: continue.
+    TB.api('/api/mfa').then((m) => { if (!m.enabled || m.level === 'aal2') location.replace(next + '.html'); }).catch(() => location.replace('login.html'));
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      err.classList.add('hidden');
+      const code = document.getElementById('code').value.trim();
+      if (!/^\d{6}$/.test(code)) { err.textContent = 'Enter the 6 digits from your app.'; err.classList.remove('hidden'); return; }
+      const btn = form.querySelector('button');
+      btn.disabled = true; btn.textContent = 'Verifying…';
+      try {
+        await TB.api('/api/mfa/verify', { method: 'POST', body: { code } });
+        location.replace(next + '.html');
+      } catch (error) {
+        err.textContent = error.message;
+        err.classList.remove('hidden');
+        document.getElementById('code').value = '';
+      } finally { btn.disabled = false; btn.textContent = 'Verify'; }
+    });
+    document.getElementById('otherAccount').addEventListener('click', TB.logout);
+  </script>
+</body>
+</html>

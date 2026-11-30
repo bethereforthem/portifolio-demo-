@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Company Services | ThinkBig Lin Cyber</title>
+  <meta name="description" content="Request penetration testing and other security services for your company." />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = { theme: { extend: {
+      fontFamily: { sans: ['Inter', 'sans-serif'], mono: ['JetBrains Mono', 'monospace'] },
+      colors: { ink: '#0b1220', panel: '#111a2e', line: '#22304d' } } } };
+  </script>
+  <link rel="stylesheet" href="assets/app.css" />
+</head>
+<body class="font-sans text-slate-200 antialiased min-h-screen grid-bg">
+  <header id="appHeader"></header>
+
+  <main class="max-w-7xl mx-auto px-5 py-10 space-y-8">
+    <section class="card">
+      <span class="text-xs font-mono font-semibold text-sky-400">COMPANY SERVICES</span>
+      <h1 class="mt-2 text-3xl font-extrabold text-white">Penetration testing and security services</h1>
+      <p class="mt-2 text-slate-300 max-w-3xl">Request a service for your company, follow its status, and download the final report. Reports are stored privately and only people from your company can open them.</p>
+    </section>
+
+    <section class="grid lg:grid-cols-3 gap-6">
+      <div class="lg:col-span-2">
+        <h2 class="text-xl font-bold text-white">Our services</h2>
+        <div id="serviceCards" class="mt-4 grid sm:grid-cols-2 gap-4"><p class="empty sm:col-span-2">Loading…</p></div>
+      </div>
+
+      <div class="space-y-6">
+        <form id="orgForm" class="card space-y-3 hidden" novalidate>
+          <h2 class="text-lg font-bold text-white">Add your organization</h2>
+          <p class="text-sm text-slate-400">Service requests belong to a company. Add yours once to continue.</p>
+          <div><label class="label" for="orgName">Organization name</label><input id="orgName" class="input" maxlength="120" required /></div>
+          <button class="btn btn-primary w-full" type="submit">Save organization</button>
+        </form>
+
+        <form id="requestForm" class="card space-y-4" novalidate>
+          <h2 class="text-lg font-bold text-white">New request</h2>
+          <div><label class="label" for="service">Service</label><select id="service" class="input"></select></div>
+          <div><label class="label" for="scope">Scope — what should we test or protect?</label>
+            <textarea id="scope" class="input" maxlength="5000" placeholder="e.g. Our public website and staff email system. Testing window: weekdays after 6 pm."></textarea></div>
+          <button class="btn btn-primary w-full" type="submit">Send request</button>
+          <p class="text-xs text-slate-500">Only test systems you own. We confirm the scope and permission in writing before any test starts.</p>
+        </form>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="text-xl font-bold text-white">My company’s requests</h2>
+      <div class="mt-4 card p-0 overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="text-left text-xs font-mono text-slate-400 border-b border-line">
+            <tr><th class="p-4">SERVICE</th><th class="p-4">SCOPE</th><th class="p-4">STATUS</th><th class="p-4">DATE</th><th class="p-4">REPORT</th></tr>
+          </thead>
+          <tbody id="requests"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer id="appFooter"></footer>
+  <script src="assets/app.js"></script>
+  <script>
+    const { api, esc, chip, fmtDate, toast, busy } = TB;
+    const $ = (id) => document.getElementById(id);
+
+    async function loadServices() {
+      const { services } = await api('/api/services');
+      $('service').innerHTML = services.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
+      $('serviceCards').innerHTML = services.map((s) => `
+        <div class="card flex flex-col">
+          <h3 class="font-bold text-white">${esc(s.name)}</h3>
+          <p class="mt-2 text-sm text-slate-400 flex-1">${esc(s.description || '')}</p>
+          <button class="btn btn-ghost btn-sm mt-4 self-start" data-pick="${esc(s.id)}">Request this service</button>
+        </div>`).join('');
+      const wanted = new URLSearchParams(location.search).get('service');
+      const match = services.find((s) => s.slug === wanted);
+      if (match) $('service').value = match.id;
+    }
+
+    $('serviceCards').addEventListener('click', (e) => {
+      const id = e.target.closest('[data-pick]')?.dataset.pick;
+      if (!id) return;
+      $('service').value = id;
+      $('scope').focus();
+      $('requestForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+
+    async function loadRequests() {
+      const { requests } = await api('/api/service-requests');
+      $('requests').innerHTML = requests.length ? requests.map((r) => `
+        <tr class="border-b border-line/60 align-top">
+          <td class="p-4 font-semibold text-white">${esc(r.service?.name)}</td>
+          <td class="p-4 text-slate-300 max-w-md">${esc(r.scope || '')}</td>
+          <td class="p-4">${chip(r.status)}</td>
+          <td class="p-4 text-slate-400 whitespace-nowrap">${fmtDate(r.created_at)}</td>
+          <td class="p-4">${(r.reports || []).map((rep, n) => `<a class="text-sky-400 hover:underline block" href="/api/reports/${encodeURIComponent(rep.id)}/download" target="_blank" rel="noopener">Report ${n + 1} ↓</a>`).join('') || '<span class="text-slate-500">—</span>'}</td>
+        </tr>`).join('') : '<tr><td colspan="5" class="empty">No requests yet.</td></tr>';
+    }
+
+    $('requestForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await busy(e.target.querySelector('[type=submit]'), async () => {
+        await api('/api/service-requests', { method: 'POST', body: { serviceId: Number($('service').value), scope: $('scope').value } });
+        toast('Request sent. Our team will contact you with a quote.');
+        $('scope').value = '';
+        await loadRequests();
+      }, 'Sending…');
+    });
+
+    $('orgForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await busy(e.target.querySelector('button'), async () => {
+        const { user } = await api('/api/me');
+        await api('/api/me', { method: 'PATCH', body: { fullName: user.name, phone: user.phone || '', organization: $('orgName').value } });
+        toast('Organization saved.');
+        $('orgForm').classList.add('hidden');
+        $('requestForm').classList.remove('hidden');
+      }, 'Saving…');
+    });
+
+    TB.memberNav('services').then((user) => {
+      if (!user.hasOrg) { $('orgForm').classList.remove('hidden'); $('requestForm').classList.add('hidden'); }
+      loadServices().catch((e) => toast(e.message, 'error'));
+      loadRequests().catch((e) => { $('requests').innerHTML = `<tr><td colspan="5" class="empty">${esc(e.message)}</td></tr>`; });
+    }).catch(() => {});
+  </script>
+</body>
+</html>
