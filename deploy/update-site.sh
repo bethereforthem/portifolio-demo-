@@ -82,11 +82,15 @@ fi
 sudo journalctl -u portfolio -n 3 --no-pager | grep -iE 'warn|missing|error' && echo "    ^ check the warnings above" || true
 
 if pgrep -fx 'ngrok http 80' > /dev/null || pgrep -f 'ngrok http( --url[= ][^ ]+)? 80$' > /dev/null; then
-  echo "WARNING: ngrok was started by hand without the traffic policy, so visitor countries are unknown"
-  echo "         and country rules / edge IP blocks do not work. Stop it (Ctrl+C in its terminal) and run:"
-  echo "         sudo systemctl restart ngrok-portfolio"
+  echo "NOTE: ngrok was started by hand (without the traffic policy). Country and IP rules still work"
+  echo "      (the site uses its GeoIP database and checks IPs itself), but the extra IP blocking at the"
+  echo "      ngrok edge is off. To turn it on: stop that ngrok (Ctrl+C) and run sudo systemctl restart ngrok-portfolio"
 elif ! systemctl is-active --quiet ngrok-portfolio; then
   echo "WARNING: ngrok-portfolio is not running: sudo systemctl restart ngrok-portfolio"
+fi
+
+if [ ! -s /var/lib/portfolio-geoip/country.mmdb ]; then
+  echo "WARNING: no GeoIP database: run  sudo -u www-data HOME=/tmp node $SITE/scripts/update-geoip.mjs /var/lib/portfolio-geoip/country.mmdb"
 fi
 
 echo "Site updated and restarted at $(date)"

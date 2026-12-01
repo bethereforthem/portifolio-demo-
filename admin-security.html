@@ -445,8 +445,9 @@
       if (!data.enabled) warns.push(data.warning || 'Access control is not set up.');
       else if (data.warning) warns.push(data.warning);
       if (e.trustProxy > 0 && !e.secretConfigured) warns.push('EDGE_SECRET is not set, so visitor countries cannot be verified. Country rules will treat every visitor as “unknown”.');
-      if (p.geo_enabled && !e.geoSeenAt) warns.push('Country restrictions are on, but no verified country header has reached the server yet, so every visitor counts as “unknown country”. Start ngrok as the service (sudo systemctl restart ngrok-portfolio), not by hand with “ngrok http 80”.');
-      else if (p.geo_enabled && Date.now() - Date.parse(e.geoSeenAt) > 10 * 60_000) warns.push(`Country restrictions are on, but the last verified country header arrived ${fmtDateTime(e.geoSeenAt)}. ngrok is probably running without the traffic policy (started by hand with “ngrok http 80”), so visitors are not being checked by country. Stop it and run: sudo systemctl restart ngrok-portfolio`);
+      // Countries come from the ngrok edge header or, failing that, the local GeoIP database.
+      const edgeFresh = e.geoSeenAt && Date.now() - Date.parse(e.geoSeenAt) < 10 * 60_000;
+      if (p.geo_enabled && !edgeFresh && !e.geoDb?.loaded) warns.push('Country restrictions are on, but the server cannot tell visitors’ countries: no verified ngrok country header is arriving and no GeoIP database is installed, so every visitor counts as “unknown country”. Install the database (npm run geoip:update and GEOIP_DB_PATH in .env) or start ngrok as the service: sudo systemctl restart ngrok-portfolio.');
       if (!e.https) warns.push('SITE_URL is not HTTPS, so HTTPS enforcement, HSTS and Secure cookies are inactive (normal for local development).');
       $('warnings').innerHTML = warns.map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('');
 
@@ -472,7 +473,9 @@
         <dt>ARP table</dt><dd>${esc(url.macTable.entries)} LAN neighbour(s)</dd>
         <dt>Trusted proxies</dt><dd>${esc(e.trustProxy)}</dd>
         <dt>Geo secret</dt><dd>${e.secretConfigured ? pill('configured', 'green') : pill('missing', 'red')}</dd>
-        <dt>Last verified geo</dt><dd>${e.geoSeenAt ? esc(fmtDateTime(e.geoSeenAt)) : pill('never', 'amber')}</dd>`;
+        <dt>Country source</dt><dd>${edgeFresh ? pill('ngrok edge header', 'green') : e.geoDb?.loaded ? pill('GeoIP database', 'green') : pill('none', 'red')}${e.geoDb?.loaded ? ` <span class="text-xs text-slate-500">${esc(e.geoDb.database)} · ${esc((e.geoDb.builtAt || '').slice(0, 10))}</span>` : ''}</dd>
+        <dt>Your country</dt><dd>${esc(you.country || 'unknown')} <span class="text-xs text-slate-500">${esc(e.yourCountrySource || '')}</span></dd>
+        <dt>Last edge header</dt><dd>${e.geoSeenAt ? esc(fmtDateTime(e.geoSeenAt)) : pill('never', 'slate')}</dd>`;
       $('topIps').innerHTML = bar(s.topIps, (v) => `<span class="font-mono">${esc(v)}</span>`);
       $('topCountries').innerHTML = bar(s.topCountries, (v) => `${flag(v)} ${esc(cname(v === 'unknown' ? '' : v))}`);
       $('topReasons').innerHTML = bar(s.topReasons, (v) => esc(String(v).replace(/_/g, ' ')));

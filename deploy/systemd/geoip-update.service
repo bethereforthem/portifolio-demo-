@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh the GeoIP country database (DB-IP Country Lite) used for country rules
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=www-data
+WorkingDirectory=/var/www/portfolio
+Environment=HOME=/tmp
+ExecStart=/usr/bin/node scripts/update-geoip.mjs /var/lib/portfolio-geoip/country.mmdb

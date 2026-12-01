@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh the GeoIP country database every month
+
+[Timer]
+OnCalendar=*-*-03 04:00:00
+Persistent=true
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target
