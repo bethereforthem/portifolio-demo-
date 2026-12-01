@@ -121,11 +121,23 @@ alter table public.access_logs
 create index if not exists access_logs_mechanism_idx on public.access_logs (mechanism, created_at desc);
 create index if not exists access_logs_device_idx    on public.access_logs (device_code, created_at desc);
 
--- 6. Lock down: server (service_role) only ----------------------------------------------
-alter table public.url_policies enable row level security;
-alter table public.signed_links enable row level security;
-revoke all on public.url_policies, public.signed_links from anon, authenticated;
-grant all on public.url_policies, public.signed_links to service_role;
+-- 6. MAC address rules (enforced for visitors on the server's own LAN, via ARP) ---
+create table if not exists public.access_mac_rules (
+  id          uuid primary key default gen_random_uuid(),
+  mac         text not null unique check (mac ~ '^([0-9a-f]{2}:){5}[0-9a-f]{2}$'),
+  note        text check (length(note) <= 200),
+  expires_at  timestamptz,               -- null = permanent
+  created_at  timestamptz not null default now(),
+  created_by  uuid references auth.users (id) on delete set null
+);
+alter table public.access_logs add column if not exists mac text;
+
+-- 7. Lock down: server (service_role) only ----------------------------------------------
+alter table public.url_policies     enable row level security;
+alter table public.signed_links     enable row level security;
+alter table public.access_mac_rules enable row level security;
+revoke all on public.url_policies, public.signed_links, public.access_mac_rules from anon, authenticated;
+grant all on public.url_policies, public.signed_links, public.access_mac_rules to service_role;
 
 revoke execute on function public.consume_signed_link(uuid, text, text, text) from public, anon, authenticated;
 grant  execute on function public.consume_signed_link(uuid, text, text, text) to service_role;

@@ -28,6 +28,8 @@ const ROUTES = [
   ["GET", "/api/admin/security/reports"],
   ["POST", "/api/admin/security/geo-lookup"],
   ["POST", `/api/admin/security/devices/${ID}/certificate`],
+  ["POST", "/api/admin/security/mac-rules"],
+  ["DELETE", `/api/admin/security/mac-rules/${ID}`],
 ];
 
 const user = (fields = {}) => ({ user: { id: ID, email: "u@example.com" }, aal: "aal1", hasMfa: false, ...fields });

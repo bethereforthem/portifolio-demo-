@@ -776,7 +776,7 @@ function deny(req, res, reason, status = 403) {
   const sec = req.sec ?? {};
   sec.decision = "denied";
   sec.reason = reason;
-  sec.mechanism ??= reason === "host_not_allowed" ? "host" : reason === "origin_not_allowed" ? "origin" : reason.startsWith("device_") ? "device" : null;
+  sec.mechanism ??= reason === "host_not_allowed" ? "host" : reason === "origin_not_allowed" ? "origin" : reason.startsWith("device_") ? "device" : reason === "mac_blocked" ? "mac" : null;
   const message = access.DENY_MESSAGES[reason] ?? "Access denied.";
   if (sec.path?.startsWith("/api/")) return sendJson(res, status, { error: message, reason });
   const showDevice = reason.startsWith("device_");
@@ -794,7 +794,7 @@ dt{color:#94a3b8}dd{margin:0;color:#7dd3fc;word-break:break-all}.k{color:#38bdf8
 <body><main><p class="k">THINKBIG LIN CYBER · ${status}</p><h1>Access denied</h1><p>${escapeHtml(message)}</p>
 ${showDevice ? "<p>Give the device code below to an administrator so they can approve this device, then reload this page.</p>" : "<p>If you believe this is a mistake, contact the site administrator with the details below.</p>"}
 <dl><dt>Reason</dt><dd>${escapeHtml(reason)}</dd><dt>Your IP</dt><dd>${escapeHtml(sec.ip ?? "unknown")}</dd>
-<dt>Country</dt><dd>${escapeHtml(sec.country ?? "unknown")}</dd><dt>Device code</dt><dd>${escapeHtml(sec.deviceCode ?? "—")}</dd>
+<dt>Country</dt><dd>${escapeHtml(sec.country ?? "unknown")}</dd>${sec.mac ? `<dt>MAC address</dt><dd>${escapeHtml(sec.mac.toUpperCase())}</dd>` : ""}<dt>Device code</dt><dd>${escapeHtml(sec.deviceCode ?? "—")}</dd>
 <dt>Time</dt><dd>${new Date().toISOString()}</dd></dl></main></body></html>`;
   res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
   res.end(req.method === "HEAD" ? undefined : body);
@@ -825,6 +825,7 @@ function logRequest(req, res) {
     policyId: sec.policyId ?? null,
     linkId: sec.linkId ?? null,
     countrySource: sec.countrySource ?? null,
+    mac: sec.mac ?? null,
   });
 }
 

@@ -84,12 +84,19 @@
             <div id="rCountryList" class="space-y-2"></div>
           </div>
           <div class="card space-y-3">
-            <h2 class="font-bold text-white">3. Device (instead of MAC address)</h2>
-            <p class="text-xs text-slate-400">Web browsers never send a MAC address to a website, so it cannot be checked reliably. Each browser gets a secret device key instead; the blocked person sees its 8-character <b>device code</b> on the “Access denied” page. For stronger identity, bind a client certificate (mTLS) to the device in the Devices tab.</p>
+            <h2 class="font-bold text-white">3. MAC address or device</h2>
+            <p class="text-xs text-slate-400">Enter a <b>MAC address</b> (<span class="font-mono">F4-30-B9-0F-87-02</span>, <span class="font-mono">08:00:27:0f:06:8f</span>) or a <b>device code</b> (<span class="font-mono">3FA9-0C1D</span>).</p>
             <form id="rDeviceForm" class="space-y-2" novalidate>
-              <input name="code" class="input font-mono uppercase" placeholder="Device code, e.g. 3FA9-0C1D" required />
-              <button class="btn btn-danger w-full" type="submit">Revoke this device</button>
+              <input name="code" class="input font-mono uppercase" placeholder="MAC address or device code" required />
+              <div class="grid grid-cols-2 gap-2">
+                <select name="minutes" class="input"><option value="0">Permanent</option><option value="60">1 hour</option><option value="1440">24 hours</option><option value="10080">7 days</option></select>
+                <input name="note" class="input" placeholder="Reason" maxlength="200" />
+              </div>
+              <button class="btn btn-danger w-full" type="submit">Block</button>
             </form>
+            <p class="text-xs text-amber-200/80">MAC addresses only reach the server from computers on the <b>same local network</b> (read from the server's ARP table). Internet visitors (through ngrok) have no visible MAC: block them by device code, which is shown on their “Access denied” page. <span id="rYourMac"></span></p>
+            <p class="label mt-2">Blocked MAC addresses</p>
+            <div id="rMacList" class="space-y-2"></div>
             <p class="label mt-2">Revoked devices</p>
             <div id="rDeviceList" class="space-y-2"></div>
           </div>
@@ -448,6 +455,8 @@
         <dt>Devices</dt><dd>${p.device_mode === 'off' ? pill('off', 'slate') : pill(p.device_mode, 'amber')}</dd>
         <dt>Sessions</dt><dd>${esc(p.session_max_hours)} h max${p.session_idle_minutes ? `, ${esc(p.session_idle_minutes)} min idle` : ''}</dd>`;
       $('edge').innerHTML = `<dt>Public URL</dt><dd class="font-mono">${esc(e.siteHost)}</dd>
+        <dt>Your MAC (LAN only)</dt><dd class="font-mono">${esc(url.you.mac ? url.you.mac.toUpperCase() : 'not visible')}</dd>
+        <dt>ARP table</dt><dd>${esc(url.macTable.entries)} LAN neighbour(s)</dd>
         <dt>Trusted proxies</dt><dd>${esc(e.trustProxy)}</dd>
         <dt>Geo secret</dt><dd>${e.secretConfigured ? pill('configured', 'green') : pill('missing', 'red')}</dd>
         <dt>Last verified geo</dt><dd>${e.geoSeenAt ? esc(fmtDateTime(e.geoSeenAt)) : pill('never', 'amber')}</dd>`;
@@ -685,12 +694,27 @@
         : { geo_enabled: true, geo_mode: 'block', countries: [...new Set([...(p.geo_mode === 'block' ? p.countries : []), c])] };
       busy(e.target.querySelector('[type=submit]'), async () => { await post('/api/admin/security/policy', policyBody(p, patch)); toast(`${cname(c)} restricted.`); await load(); });
     });
+    function renderMacs() {
+      if (!url) return;
+      const rules = url.macRules || [];
+      $('rMacList').innerHTML = rules.length ? rules.map((r) => row(esc(r.mac.toUpperCase().replace(/:/g, '-')), `${r.expires_at ? 'until ' + esc(fmtDateTime(r.expires_at)) : 'permanent'}${r.note ? ' · ' + esc(r.note) : ''}`,
+        `<button class="btn btn-ghost btn-sm" data-del-mac="${esc(r.id)}">Unblock</button>`)).join('') : '<p class="empty !py-3">No blocked MAC addresses.</p>';
+      $('rYourMac').textContent = url.you.mac ? `Your MAC as seen by the server: ${url.you.mac.toUpperCase()}.` : "Your own connection has no visible MAC (not on the server's LAN).";
+    }
     $('rDeviceForm').addEventListener('submit', (e) => {
       e.preventDefault();
-      const raw = e.target.elements.code.value.toUpperCase().replace(/[^0-9A-F]/g, '');
+      const input = e.target.elements.code.value.trim();
+      if (/^[0-9a-f]{2}([:-][0-9a-f]{2}){5}$|^[0-9a-f]{4}.[0-9a-f]{4}.[0-9a-f]{4}$|^[0-9a-f]{12}$/i.test(input)) {
+        busy(e.target.querySelector('[type=submit]'), async () => {
+          const r = await post('/api/admin/security/mac-rules', { mac: input, minutes: Number(e.target.elements.minutes.value), note: e.target.elements.note.value });
+          toast(`MAC ${r.mac.toUpperCase()} blocked.`); e.target.reset(); await loadUrl();
+        });
+        return;
+      }
+      const raw = input.toUpperCase().replace(/[^0-9A-F]/g, '');
       const code = raw.length === 8 ? `${raw.slice(0, 4)}-${raw.slice(4)}` : '';
       const d = (data.devices || []).find((x) => x.code === code);
-      if (!d) { toast(code ? 'No device with this code has visited the site yet.' : 'Enter the 8-character device code.', 'error'); return; }
+      if (!d) { toast(code ? 'No device with this code has visited the site yet.' : 'Enter a MAC address (e.g. F4-30-B9-0F-87-02) or an 8-character device code.', 'error'); return; }
       busy(e.target.querySelector('[type=submit]'), async () => { await post(`/api/admin/security/devices/${d.id}`, { status: 'revoked' }); toast(`Device ${code} revoked: it has no access any more.`); e.target.reset(); await load(); });
     });
 
@@ -710,6 +734,7 @@
         <td class="whitespace-nowrap"><button class="btn btn-ghost btn-sm" data-edit-policy="${esc(p.id)}">Edit</button> <button class="btn btn-danger btn-sm" data-del-policy="${esc(p.id)}">Delete</button></td></tr>`).join('') : empty(4, 'No URL policies.');
       const s = url.settings, f = $('mechForm');
       for (const k of ['url_policies_enabled', 'signed_urls_enabled', 'param_encryption_enabled', 'geo_lookup_enabled', 'device_binding']) f.elements[k].checked = Boolean(s[k]);
+      renderMacs();
       f.elements.link_default_minutes.value = s.link_default_minutes; f.elements.link_max_minutes.value = s.link_max_minutes;
       const k = url.keys, g = url.geo;
       $('mechStatus').innerHTML = `<dt>Encryption key</dt><dd>${k.encryption.configured ? pill('active: ' + k.encryption.active, 'green') + ' ' + esc(k.encryption.keyIds.length) + ' key(s)' : pill('URL_ENCRYPTION_KEYS missing', 'red')}</dd>
@@ -784,7 +809,7 @@
       busy(f.querySelector('[type=submit]'), async () => { showLink(await post('/api/admin/security/links', { kind: 'path', path: f.elements.path.value.trim(), params, ...linkLimits(f) })); await loadLinks(); });
     });
     $('lnRevokeAll').addEventListener('click', (e) => { if (confirm('Revoke every active signed link?')) busy(e.target, async () => { const r = await post('/api/admin/security/links/revoke-all', {}); toast(`${r.revoked} link(s) revoked.`); await loadLinks(); }); });
-    loaders.urlpolicies = loadUrl; loaders.mechanisms = loadUrl; loaders.links = loadLinks; loaders.restrict = renderRestrict;
+    loaders.urlpolicies = loadUrl; loaders.mechanisms = loadUrl; loaders.links = loadLinks; loaders.restrict = () => { renderRestrict(); loadUrl(); };
 
     // ----- buttons -----
     document.addEventListener('click', (e) => {
@@ -801,6 +826,7 @@
       else if (d.delExempt) run(() => del(`/api/admin/security/exempt/${d.delExempt}`), 'Exemption removed.');
       else if (d.revokeSession) run(() => post(`/api/admin/security/sessions/${d.revokeSession}/revoke`, {}), 'Session revoked.', loadSessions);
       else if (d.revokeUser) { if (confirm('End every session of this user?')) run(() => post(`/api/admin/security/users/${d.revokeUser}/revoke-sessions`, {}), 'All sessions ended.', loadSessions); }
+      else if (d.delMac) run(() => del(`/api/admin/security/mac-rules/${d.delMac}`), 'MAC address unblocked.', loadUrl);
       else if (d.unblockCountry) run(() => post('/api/admin/security/policy', policyBody(data.policy, { countries: data.policy.countries.filter((c) => c !== d.unblockCountry) })), `${cname(d.unblockCountry)} unblocked.`);
       else if (d.editPolicy) { fillPolicyForm(url.policies.find((p) => p.id === d.editPolicy)); $('upForm').scrollIntoView({ behavior: 'smooth' }); }
       else if (d.delPolicy) { if (confirm('Delete this URL policy?')) run(() => del(`/api/admin/security/url-policies/${d.delPolicy}`), 'Policy deleted.', loadUrl); }
