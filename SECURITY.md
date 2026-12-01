@@ -9,6 +9,7 @@ Everything is enforced **on the server**, in the request gate in `server.mjs`, b
 | Feature | Where | How |
 |---|---|---|
 | **URL parameter encryption** | `lib/url-crypto.mjs` | AES-256-GCM, random 96-bit IV per value, 128-bit auth tag. The token (`e1.<kid>.<base64url>`) is bound to the path and parameter name (AAD), so it can't be moved to another URL. It can carry an expiry. Unknown, tampered or malformed tokens are rejected. |
+| **URL parameter validation** | `lib/url-params.mjs`, gate in `server.mjs` | **Every request:** queries over 2 KB (414), more than 30 parameters, broken %-encoding or invalid UTF-8, control characters (NUL, CR/LF, C1, bidi overrides), bad names, values over 1 KB, a repeated parameter (HTTP parameter pollution) and credentials in the URL (`password`, `access_token`, `api_key`…) are refused with 400 before any rule or handler runs. **Every server endpoint that reads parameters** has a strict allowlist with a pattern per value (`SCHEMAS`), checked after signed links are verified and parameters decrypted. API routes without a schema accept no parameters. One-time e-mail tokens (`reset-password.html`, `/api/auth/confirm`) are sent with `no-store` and `no-referrer`, and the page removes the token from the address bar. Server error logs record the path, never the query. |
 | **Signed URLs** | `lib/url-crypto.mjs`, `lib/url-security.mjs` | HMAC-SHA256 over `GET`, the canonical path and **every** query parameter (sorted), plus `lid` (link id), `exp` and `kid`. Signatures are compared in constant time. Expired links return 410. Each link is stored in `signed_links` (only a SHA-256 of its signature, never the URL). It is checked and used atomically by `consume_signed_link()` for one-time / max-use links and revocation. |
 | **IP restrictions** | `lib/access-control.mjs`, per URL in `url_policies` | IPv4/IPv6 addresses and CIDR ranges, allow and block, most-specific-wins, temporary or permanent. Applies site-wide (Restrict access / IP rules tabs) or per URL (URL policies tab). |
 | **Trusted proxies** | `resolveClientIp()` | `X-Forwarded-For` is read only when the TCP peer is in `TRUSTED_PROXIES` (default loopback). At most `TRUST_PROXY` hops are skipped, and only trusted ones, so anything a visitor puts in the header is ignored. `X-Forwarded-Proto` and the edge country header get the same check. |
@@ -20,8 +21,8 @@ Everything is enforced **on the server**, in the request gate in `server.mjs`, b
 
 ### Request decision order
 
-1. Host allowed → 2. HTTPS → 3. same-origin for writes → 4. site-wide IP, country and device rules →
-5. per-URL: login (401) → IP (403) → country (403) → device or certificate (403) → signature (400/403/410) → encrypted parameters (400/410) → one-time use and revocation (410).
+1. Host allowed → 2. HTTPS → 2b. URL parameter hygiene (400/414) → 3. same-origin for writes → 4. site-wide IP, country and device rules →
+5. per-URL: login (401) → IP (403) → country (403) → device or certificate (403) → signature (400/403/410) → encrypted parameters (400/410) → one-time use and revocation (410) → 6. per-endpoint parameter allowlist (400).
 
 A one-time link is used up only after all the other checks pass, so a refused request never uses it up.
 
@@ -29,10 +30,11 @@ A one-time link is used up only after all the other checks pass, so a refused re
 
 | Code | When |
 |---|---|
-| 400 | Malformed signature fields, malformed/tampered/missing encrypted parameter, undecodable path |
+| 400 | Invalid query parameters (malformed, duplicated, unexpected, invalid value, credentials in the URL), malformed signature fields, malformed/tampered/missing encrypted parameter, undecodable path |
 | 401 | Policy requires login; admin API without login / MFA |
 | 403 | IP, country or device refused; signature missing or invalid; unknown link; non-admin on admin API; mechanism switched off |
 | 410 | Link expired, revoked or already used; encrypted parameter expired |
+| 414 | Query string longer than 2 KB |
 | 503 | URL-security tables or keys missing for an endpoint that needs them (fails closed) |
 
 ### Mechanism switches (Mechanisms tab)
@@ -88,8 +90,9 @@ Public endpoint: `GET /secure/report?ref=<encrypted>&lid&exp&kid&sig`. It works 
 
 ## 5. Tests
 
-`npm test` runs the suite with Node's built-in runner (99 tests, no extra dependencies):
+`npm test` runs the suite with Node's built-in runner (no extra dependencies):
 
+- `test/url-params.test.mjs`: parameter pollution, broken encoding and overlong UTF-8, NUL/CRLF/bidi injection, oversize queries, credentials in URLs, unknown parameters on API routes, SQL/XSS/path payloads in known parameters, prototype-name tricks.
 - `test/url-crypto.test.mjs`: encryption round trip, random IVs, tampering at every position, purpose binding, malformed tokens, expiry, key rotation; signature tampering (changed, added, duplicated or removed parameters, path, pushed-back expiry), forged or missing signatures, expired links, retired keys.
 - `test/url-security.test.mjs`: real HTTP requests through `guard()` covering signed and encrypted links, replay of one-time links (including 8 concurrent replays), max uses, revocation, unknown links, kill switches, IPv4/IPv6/CIDR per-URL rules, country allow/deny/unknown, approved and revoked devices, mTLS certificates, login 401, encoding and dot-segment path tricks.
 - `test/client-ip.test.mjs`: X-Forwarded-For spoofing, direct connections, hop limits, IPv6 and mapped addresses, CIDR boundaries.
@@ -99,6 +102,8 @@ Public endpoint: `GET /secure/report?ref=<encrypted>&lid&exp&kid&sig`. It works 
 The GeoIP reader was also checked against the real DB-IP Country Lite file (8.8.8.8 → US, 41.186.1.1 → RW, 10.0.0.1 → unknown).
 
 ## 6. Remaining limitations
+
+- **Static pages read their own parameters in the browser** (`course.html?id`, `services.html?service`, `login.html?next`). The server checks these for hygiene only. Each page validates its own values (`next` is allowlisted, `id` is URL-encoded, `service` must match a known service). When a handler starts reading a new query parameter, add it to `SCHEMAS` in `lib/url-params.mjs`, or the server will refuse it with 400.
 
 - **MAC blocking only works on the server's local network.** A MAC never crosses a router, so internet visitors (including everyone through ngrok) have no visible MAC: block them by IP, country or device code. MAC blocking is also IPv4-only, and someone on the LAN can change their network card's MAC address (spoofing), so treat it as a deterrent and combine it with device approval.
 - **Browsers never send a MAC address.** The device key is a cookie: clearing cookies or using another browser creates a new device that needs approval, and anyone who steals both the device and session cookies (for example with malware on the machine) can use them. Use mTLS with managed certificates when a stronger device identity is needed.

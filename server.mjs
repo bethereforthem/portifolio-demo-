@@ -34,6 +34,7 @@ await import("./lib/api-content.mjs"); // registers the content, quiz, event and
 const access = await import("./lib/access-control.mjs");
 await import("./lib/api-security.mjs"); // registers the /api/admin/security routes
 const urlSecurity = await import("./lib/url-security.mjs");
+const urlParams = await import("./lib/url-params.mjs");
 await import("./lib/api-url-security.mjs"); // registers the URL-policy / signed-link admin routes
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -876,6 +877,20 @@ async function gate(req, res) {
     res.end();
     return true;
   }
+  // 2b. URL parameter hygiene (lib/url-params.mjs): malformed encoding, duplicates,
+  // control characters, over-long queries and credentials in the URL are refused
+  // before any rule, database lookup or handler sees them.
+  const badQuery = urlParams.inspectQuery(req.url);
+  if (badQuery) {
+    sec.mechanism = badQuery.mechanism;
+    deny(req, res, badQuery.reason, badQuery.status);
+    return true;
+  }
+  if (urlParams.SENSITIVE_URL_PATHS.has(path)) {
+    // One-time secrets in this URL: never cache it, never leak it in a Referer.
+    res.setHeader("cache-control", "no-store");
+    res.setHeader("referrer-policy", "no-referrer");
+  }
   // 3. State-changing requests must come from this site's own pages.
   if (!["GET", "HEAD", "OPTIONS"].includes(req.method ?? "GET") && req.headers.origin && !isAllowedOrigin(req.headers.origin)) {
     deny(req, res, "origin_not_allowed", 403);
@@ -910,6 +925,14 @@ async function gate(req, res) {
   const refused = await urlSecurity.guard(req, sec, { getAuth: () => getAuth(req, res) });
   if (refused) {
     deny(req, res, refused.reason, refused.status);
+    return true;
+  }
+  // 6. Strict per-endpoint parameter allowlist, on the verified / decrypted URL.
+  const finalUrl = new URL(req.url ?? "/", "http://gate.invalid");
+  const badParam = urlParams.checkSchema(finalUrl.pathname, finalUrl.searchParams);
+  if (badParam) {
+    sec.mechanism = badParam.mechanism;
+    deny(req, res, badParam.reason, badParam.status);
     return true;
   }
   return false;
@@ -949,7 +972,7 @@ const server = createServer(async (req, res) => {
     if (await gate(req, res)) return;
     await handleRequest(req, res);
   } catch (error) {
-    console.error("[server]", req.method, req.url, error);
+    console.error("[server]", req.method, req.sec?.path ?? "?", error); // path only: queries can carry tokens
     if (!res.headersSent) sendJson(res, 500, { error: "Something went wrong. Please try again." });
     else res.end();
   }
