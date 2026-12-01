@@ -469,8 +469,8 @@
         <dt>Devices</dt><dd>${p.device_mode === 'off' ? pill('off', 'slate') : pill(p.device_mode, 'amber')}</dd>
         <dt>Sessions</dt><dd>${esc(p.session_max_hours)} h max${p.session_idle_minutes ? `, ${esc(p.session_idle_minutes)} min idle` : ''}</dd>`;
       $('edge').innerHTML = `<dt>Public URL</dt><dd class="font-mono">${esc(e.siteHost)}</dd>
-        <dt>Your MAC (LAN only)</dt><dd class="font-mono">${esc(url.you.mac ? url.you.mac.toUpperCase() : 'not visible')}</dd>
-        <dt>ARP table</dt><dd>${esc(url.macTable.entries)} LAN neighbour(s)</dd>
+        <dt>Your MAC (LAN only)</dt><dd class="font-mono">${esc(url?.you?.mac ? url.you.mac.toUpperCase() : 'not visible')}</dd>
+        <dt>ARP table</dt><dd>${url?.macTable ? `${esc(url.macTable.entries)} LAN neighbour(s)` : '—'}</dd>
         <dt>Trusted proxies</dt><dd>${esc(e.trustProxy)}</dd>
         <dt>Geo secret</dt><dd>${e.secretConfigured ? pill('configured', 'green') : pill('missing', 'red')}</dd>
         <dt>Country source</dt><dd>${edgeFresh ? pill('ngrok edge header', 'green') : e.geoDb?.loaded ? pill('GeoIP database', 'green') : pill('none', 'red')}${e.geoDb?.loaded ? ` <span class="text-xs text-slate-500">${esc(e.geoDb.database)} · ${esc((e.geoDb.builtAt || '').slice(0, 10))}</span>` : ''}</dd>
