@@ -445,7 +445,8 @@
       if (!data.enabled) warns.push(data.warning || 'Access control is not set up.');
       else if (data.warning) warns.push(data.warning);
       if (e.trustProxy > 0 && !e.secretConfigured) warns.push('EDGE_SECRET is not set, so visitor countries cannot be verified. Country rules will treat every visitor as “unknown”.');
-      if (p.geo_enabled && !e.geoSeenAt) warns.push('Country restrictions are on, but no verified country header has reached the server yet. Check the ngrok traffic policy.');
+      if (p.geo_enabled && !e.geoSeenAt) warns.push('Country restrictions are on, but no verified country header has reached the server yet, so every visitor counts as “unknown country”. Start ngrok as the service (sudo systemctl restart ngrok-portfolio), not by hand with “ngrok http 80”.');
+      else if (p.geo_enabled && Date.now() - Date.parse(e.geoSeenAt) > 10 * 60_000) warns.push(`Country restrictions are on, but the last verified country header arrived ${fmtDateTime(e.geoSeenAt)}. ngrok is probably running without the traffic policy (started by hand with “ngrok http 80”), so visitors are not being checked by country. Stop it and run: sudo systemctl restart ngrok-portfolio`);
       if (!e.https) warns.push('SITE_URL is not HTTPS, so HTTPS enforcement, HSTS and Secure cookies are inactive (normal for local development).');
       $('warnings').innerHTML = warns.map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('');
 
