@@ -27,7 +27,11 @@ HOST_HEADER="Host: egomaniac-viewless-brick.ngrok-free.dev"
 
 echo "==> 1. git pull"
 cd "$REPO"
-git pull --ff-only
+if [ "$(id -u)" = 0 ]; then
+  sudo -u "$(stat -c %U "$REPO")" git pull --ff-only # run as the repo's owner (git refuses root here)
+else
+  git pull --ff-only
+fi
 
 echo "==> 2. copy code to $SITE (keeping .env, node_modules, data)"
 sudo rsync -a --delete \
