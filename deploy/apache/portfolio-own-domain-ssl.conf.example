@@ -39,3 +39,15 @@
 </VirtualHost>
 
 SSLStaplingCache "shmcb:logs/ssl_stapling(32768)"
+
+# --- Optional: client certificates (mTLS) for device-bound access ------------
+# Inside the *:443 VirtualHost. Issue one certificate per managed device from
+# your own CA, then bind it to the device in Admin → Access control → Devices → Cert,
+# and use device rule "Client certificate" on the URL policies that need it.
+#   SSLCACertificateFile /etc/ssl/devices/device-ca.pem
+#   SSLVerifyClient optional
+#   SSLVerifyDepth 2
+#   RequestHeader set X-Client-Verify    "%{SSL_CLIENT_VERIFY}s"
+#   RequestHeader set X-Client-Cert      "%{SSL_CLIENT_CERT}s"
+#   RequestHeader set X-Client-Cert-Auth "<CLIENT_CERT_PROXY_SECRET from .env>"
+# ("set" overwrites anything a visitor sends in these headers.)

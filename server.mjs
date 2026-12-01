@@ -33,6 +33,8 @@ const { HttpError, bodyLimitFor, findRoute, runRoute } = await import("./lib/api
 await import("./lib/api-content.mjs"); // registers the content, quiz, event and notification routes
 const access = await import("./lib/access-control.mjs");
 await import("./lib/api-security.mjs"); // registers the /api/admin/security routes
+const urlSecurity = await import("./lib/url-security.mjs");
+await import("./lib/api-url-security.mjs"); // registers the URL-policy / signed-link admin routes
 
 const PORT = Number(process.env.PORT) || 3000;
 // Address to listen on. Behind a reverse proxy use 127.0.0.1 so the app can only be
@@ -175,28 +177,21 @@ function readJsonBody(req, limit = MAX_BODY_BYTES) {
 }
 
 // Number of reverse proxies in front of this server (e.g. ngrok -> Apache = 2).
-// Each proxy appends the address it received the request from to X-Forwarded-For,
-// so the real client is the entry TRUST_PROXY places from the right. Entries further
-// left are client-supplied and ignored. 0 (default) = no proxy, use the socket address.
+// X-Forwarded-For is only read when the connection comes from a trusted proxy
+// (TRUSTED_PROXIES, default loopback), and only trusted hops are skipped, so a
+// visitor's own X-Forwarded-For entries are never used. 0 = no proxy.
 const TRUST_PROXY = Math.max(0, Number(process.env.TRUST_PROXY) || 0);
 
 function clientIp(req) {
-  if (TRUST_PROXY > 0) {
-    const forwarded = String(req.headers["x-forwarded-for"] ?? "")
-      .split(",")
-      .map((part) => part.trim())
-      .filter(Boolean);
-    const ip = access.normalizeIp(forwarded[forwarded.length - TRUST_PROXY]);
-    if (ip) return ip;
-  }
-  return access.normalizeIp(req.socket.remoteAddress) ?? "unknown";
+  if (req.sec?.ip) return req.sec.ip;
+  return access.resolveClientIp({ peer: req.socket.remoteAddress, forwardedFor: req.headers["x-forwarded-for"], trustProxy: TRUST_PROXY });
 }
 
 // "https" or "http" as the visitor used it. Behind a proxy, the last
 // X-Forwarded-Proto value is the one the nearest trusted proxy saw.
 function requestProto(req) {
   if (req.socket.encrypted) return "https";
-  if (TRUST_PROXY > 0) {
+  if (TRUST_PROXY > 0 && access.isTrustedProxy(req.socket.remoteAddress)) {
     const values = String(req.headers["x-forwarded-proto"] ?? "").split(",").map((v) => v.trim().toLowerCase()).filter(Boolean);
     if (values.length) return values.at(-1) === "https" ? "https" : "http";
   }
@@ -733,6 +728,7 @@ async function handleApi(req, res, url) {
     auth,
     ip: clientIp(req),
     access: req.sec,
+    request: req,
     siteUrl: SITE_URL,
     query: url.searchParams,
     params: found.params,
@@ -780,9 +776,15 @@ function deny(req, res, reason, status = 403) {
   const sec = req.sec ?? {};
   sec.decision = "denied";
   sec.reason = reason;
+  sec.mechanism ??= reason === "host_not_allowed" ? "host" : reason === "origin_not_allowed" ? "origin" : reason.startsWith("device_") ? "device" : null;
   const message = access.DENY_MESSAGES[reason] ?? "Access denied.";
   if (sec.path?.startsWith("/api/")) return sendJson(res, status, { error: message, reason });
   const showDevice = reason.startsWith("device_");
+  if (reason === "login_required") {
+    const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/login.html"><title>Log in</title></head><body><a href="/login.html">Log in</a></body></html>`;
+    res.writeHead(401, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+    return res.end(req.method === "HEAD" ? undefined : body);
+  }
   const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>Access denied | ThinkBig Lin Cyber</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b1220;color:#e2e8f0;font:15px/1.6 system-ui,sans-serif;padding:16px}
@@ -819,6 +821,10 @@ function logRequest(req, res) {
     decision: sec.decision ?? "allowed",
     reason: sec.reason ?? null,
     status: res.statusCode,
+    mechanism: sec.mechanism ?? null,
+    policyId: sec.policyId ?? null,
+    linkId: sec.linkId ?? null,
+    countrySource: sec.countrySource ?? null,
   });
 }
 
@@ -839,9 +845,12 @@ async function gate(req, res) {
   }
   const deviceHash = access.hashToken(deviceToken);
   const proto = requestProto(req);
+  const ip = clientIp(req);
+  const geo = urlSecurity.resolveCountry(req, ip, { trustProxy: TRUST_PROXY });
   const sec = (req.sec = {
-    ip: clientIp(req),
-    country: TRUST_PROXY > 0 ? access.edgeCountry(req) : null,
+    ip,
+    country: geo.country,
+    countrySource: geo.source,
     host: hostnameOf(req.headers.host),
     proto,
     path,
@@ -871,30 +880,67 @@ async function gate(req, res) {
     deny(req, res, "origin_not_allowed", 403);
     return true;
   }
-  if (!state.enabled) return false;
-
-  // 4. IP, country and device rules.
-  sec.device = await access.findDevice(deviceHash);
-  let decision = access.evaluateAccess(state, { ip: sec.ip, country: sec.country, device: sec.device });
-  if (!decision.allow && decision.exemptable && state.exempt.size > 0) {
-    const auth = await getAuth(req, res);
-    if (auth) decision = access.evaluateAccess(state, { ip: sec.ip, country: sec.country, device: sec.device, userId: auth.user.id });
-    if (!decision.allow && (LOGIN_FLOW.has(path) || path.startsWith("/assets/"))) {
-      sec.restricted = decision.reason;
-      decision = { allow: true, reason: "login_flow" };
+  if (state.enabled) {
+    // 4. Site-wide IP, country and device rules.
+    sec.device = await access.findDevice(deviceHash);
+    let decision = access.evaluateAccess(state, { ip: sec.ip, country: sec.country, device: sec.device });
+    if (!decision.allow && decision.exemptable && state.exempt.size > 0) {
+      const auth = await getAuth(req, res);
+      if (auth) decision = access.evaluateAccess(state, { ip: sec.ip, country: sec.country, device: sec.device, userId: auth.user.id });
+      if (!decision.allow && (LOGIN_FLOW.has(path) || path.startsWith("/assets/"))) {
+        sec.restricted = decision.reason;
+        decision = { allow: true, reason: "login_flow" };
+      }
     }
+    if (!decision.allow) {
+      // Record unknown devices so an admin can approve them by their code.
+      if (decision.reason === "device_not_approved" && !sec.device) {
+        sec.device = await access.registerDevice(deviceHash, deviceInfo(req));
+      }
+      sec.mechanism = decision.reason.startsWith("device") ? "device" : decision.reason.startsWith("country") ? "geo" : "ip";
+      deny(req, res, decision.reason, decision.status);
+      return true;
+    }
+    sec.reason = decision.reason;
+    access.touchDevice(sec.device, sec.ip, sec.country);
   }
-  if (!decision.allow) {
-    // Record unknown devices so an admin can approve them by their code.
-    if (decision.reason === "device_not_approved" && !sec.device) {
-      sec.device = await access.registerDevice(deviceHash, deviceInfo(req));
-    }
-    deny(req, res, decision.reason, decision.status);
+
+  // 5. Per-URL policies, signed links and encrypted parameters (lib/url-security.mjs).
+  const refused = await urlSecurity.guard(req, sec, { getAuth: () => getAuth(req, res) });
+  if (refused) {
+    deny(req, res, refused.reason, refused.status);
     return true;
   }
-  sec.reason = decision.reason;
-  access.touchDevice(sec.device, sec.ip, sec.country);
   return false;
+}
+
+// GET /secure/report?ref=<encrypted report id>&lid&exp&kid&sig
+// Only reachable through a signed link created by an admin: the gate has already
+// checked the signature, expiry, revocation / one-time use and the URL policy, and
+// decrypted "ref". Redirects to a 60-second private storage URL.
+async function handleSecureReport(req, res) {
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    res.writeHead(405, { "content-type": "text/plain; charset=utf-8", allow: "GET, HEAD" });
+    return res.end("Method not allowed");
+  }
+  const reportId = req.sec?.params?.ref;
+  if (!req.sec?.linkId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(reportId ?? "")) {
+    return deny(req, res, "signature_required", 403);
+  }
+  if (!isSupabaseConfigured()) return notConfigured(res);
+  const { data: report } = await adminClient().from("reports").select("file_path").eq("id", reportId).maybeSingle();
+  if (!report) {
+    res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+    return res.end("This report no longer exists.");
+  }
+  const { data, error } = await adminClient().storage.from("reports").createSignedUrl(report.file_path, 60);
+  if (error || !data?.signedUrl) {
+    res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+    return res.end("The report file is not available.");
+  }
+  await logSecurityEvent({ event: "report_link_used", ip: req.sec.ip, details: `link ${req.sec.linkId} · report ${reportId}` });
+  res.writeHead(302, { location: data.signedUrl, "cache-control": "no-store", "referrer-policy": "no-referrer" });
+  res.end();
 }
 
 const server = createServer(async (req, res) => {
@@ -918,6 +964,11 @@ async function handleRequest(req, res) {
       return;
     }
     await handleThreatSearch(res, url.searchParams);
+    return;
+  }
+
+  if (url.pathname === "/secure/report") {
+    await handleSecureReport(req, res);
     return;
   }
 
@@ -1007,4 +1058,5 @@ server.on("listening", () => {
 });
 
 access.startAccessControl();
+urlSecurity.startUrlSecurity();
 server.listen(currentPort, HOST);

@@ -39,7 +39,11 @@
     <div id="panel" class="hidden mt-6">
       <div id="warnings" class="space-y-3"></div>
       <nav class="mt-6 flex flex-wrap gap-1" role="tablist" id="tabs">
+        <button class="tab" data-tab="restrict">⛔ Restrict access</button>
         <button class="tab active" data-tab="overview">Overview</button>
+        <button class="tab" data-tab="urlpolicies">URL policies</button>
+        <button class="tab" data-tab="links">Signed links</button>
+        <button class="tab" data-tab="mechanisms">Mechanisms</button>
         <button class="tab" data-tab="policy">Policy</button>
         <button class="tab" data-tab="ips">IP rules</button>
         <button class="tab" data-tab="devices">Devices &amp; users</button>
@@ -48,6 +52,143 @@
         <button class="tab" data-tab="tls">HTTPS / TLS</button>
         <button class="tab" data-tab="audit">Audit log</button>
       </nav>
+
+      <!-- Restrict access: IP / range, country, device -->
+      <section data-pane="restrict" class="hidden mt-6 space-y-6">
+        <div class="warn">Every restriction here applies immediately to the whole site (pages, files and API). A blocked IP, country or device gets “Access denied” (HTTP 403) and revoking a device also ends every session opened on it.</div>
+        <div class="grid lg:grid-cols-3 gap-6">
+          <div class="card space-y-3">
+            <h2 class="font-bold text-white">1. IP address or range</h2>
+            <p class="text-xs text-slate-400">Single address or CIDR range, IPv4 or IPv6: <span class="font-mono">102.45.67.89</span>, <span class="font-mono">192.168.1.0/24</span>, <span class="font-mono">2001:db8::/32</span>.</p>
+            <form id="rIpForm" class="space-y-2" novalidate>
+              <input name="cidr" class="input font-mono" placeholder="IP or range" required />
+              <div class="grid grid-cols-2 gap-2">
+                <select name="action" class="input"><option value="block">Restrict (block)</option><option value="allow">Allow</option></select>
+                <select name="minutes" class="input"><option value="0">Permanent</option><option value="60">1 hour</option><option value="1440">24 hours</option><option value="10080">7 days</option><option value="43200">30 days</option></select>
+              </div>
+              <input name="note" class="input" placeholder="Reason (optional)" maxlength="200" />
+              <button class="btn btn-danger w-full" type="submit">Apply IP restriction</button>
+            </form>
+            <p class="label mt-2">Restricted IPs / ranges</p>
+            <div id="rIpList" class="space-y-2"></div>
+          </div>
+          <div class="card space-y-3">
+            <h2 class="font-bold text-white">2. Country</h2>
+            <p class="text-xs text-slate-400">Visitors located in a restricted country are refused. Country comes from the trusted edge or the GeoIP database, never from the browser.</p>
+            <form id="rCountryForm" class="space-y-2" novalidate>
+              <select name="country" id="rCountry" class="input"></select>
+              <button class="btn btn-danger w-full" type="submit">Restrict this country</button>
+            </form>
+            <p id="rCountryMode" class="text-xs text-slate-500"></p>
+            <p class="label mt-2">Restricted countries</p>
+            <div id="rCountryList" class="space-y-2"></div>
+          </div>
+          <div class="card space-y-3">
+            <h2 class="font-bold text-white">3. Device (instead of MAC address)</h2>
+            <p class="text-xs text-slate-400">Web browsers never send a MAC address to a website, so it cannot be checked reliably. Each browser gets a secret device key instead; the blocked person sees its 8-character <b>device code</b> on the “Access denied” page. For stronger identity, bind a client certificate (mTLS) to the device in the Devices tab.</p>
+            <form id="rDeviceForm" class="space-y-2" novalidate>
+              <input name="code" class="input font-mono uppercase" placeholder="Device code, e.g. 3FA9-0C1D" required />
+              <button class="btn btn-danger w-full" type="submit">Revoke this device</button>
+            </form>
+            <p class="label mt-2">Revoked devices</p>
+            <div id="rDeviceList" class="space-y-2"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- URL policies -->
+      <section data-pane="urlpolicies" class="hidden mt-6 space-y-6">
+        <div class="card">
+          <h2 class="font-bold text-white">Add / edit a policy for a specific URL</h2>
+          <p class="text-sm text-slate-400 mt-1">Path such as <span class="font-mono">/services.html</span> or a prefix such as <span class="font-mono">/api/reports/*</span>. The most specific enabled policy applies, on top of the site-wide rules.</p>
+          <form id="upForm" class="mt-4 grid md:grid-cols-2 gap-4" novalidate>
+            <input type="hidden" name="id" />
+            <div><label class="label">Path / pattern</label><input name="pattern" class="input font-mono" placeholder="/services.html" required /></div>
+            <div><label class="label">Name</label><input name="name" class="input" maxlength="80" /></div>
+            <div class="space-y-2">
+              <label class="opt"><input type="checkbox" name="enabled" checked /> <span>Enabled</span></label>
+              <label class="opt"><input type="checkbox" name="require_login" /> <span>Login required (401)</span></label>
+              <label class="opt"><input type="checkbox" name="require_signature" /> <span>Only through a signed link</span></label>
+              <div><label class="label">Encrypted parameters (comma separated)</label><input name="encrypted_params" class="input font-mono" placeholder="account, ref" /></div>
+            </div>
+            <div class="space-y-2">
+              <div><label class="label">IP mode</label><select name="ip_mode" class="input"><option value="inherit">Site-wide rules only</option><option value="allowlist">Only the allowed addresses below</option></select></div>
+              <div><label class="label">Allowed IPs / ranges</label><textarea name="allow_cidrs" class="input font-mono !min-h-[3rem]" placeholder="192.0.2.0/24"></textarea></div>
+              <div><label class="label">Blocked IPs / ranges</label><textarea name="block_cidrs" class="input font-mono !min-h-[3rem]"></textarea></div>
+            </div>
+            <div class="space-y-2">
+              <div><label class="label">Country rule</label><select name="geo_mode" class="input"><option value="inherit">Site-wide rule only</option><option value="allow">Only these countries</option><option value="block">Block these countries</option></select></div>
+              <div><label class="label">Countries (ISO codes)</label><input name="countries" class="input font-mono uppercase" placeholder="RW, KE" /></div>
+              <div><label class="label">Unknown country</label><select name="unknown_country" class="input"><option value="deny">Deny</option><option value="allow">Allow</option></select></div>
+            </div>
+            <div class="space-y-2">
+              <div><label class="label">Device rule</label><select name="device_mode" class="input"><option value="inherit">Site-wide rule only</option><option value="approved">Approved device required</option><option value="certificate">Client certificate (mTLS) of an approved device</option></select></div>
+              <div><label class="label">Note</label><input name="note" class="input" maxlength="200" /></div>
+              <div class="flex gap-2 justify-end pt-2"><button type="button" class="btn btn-ghost" id="upReset">Clear</button><button class="btn btn-primary" type="submit">Save policy</button></div>
+            </div>
+          </form>
+        </div>
+        <div class="card p-0 overflow-x-auto">
+          <table class="tbl"><thead><tr><th>PATTERN</th><th>RULES</th><th>STATUS</th><th></th></tr></thead><tbody id="upList"></tbody></table>
+        </div>
+      </section>
+
+      <!-- Signed links -->
+      <section data-pane="links" class="hidden mt-6 space-y-6">
+        <div class="grid lg:grid-cols-2 gap-6">
+          <div class="card space-y-3">
+            <h2 class="font-bold text-white">Share a report (signed + encrypted link)</h2>
+            <form id="lnReportForm" class="space-y-2" novalidate>
+              <select name="reportId" id="lnReports" class="input"></select>
+              <div class="grid grid-cols-2 gap-2"><input name="minutes" type="number" min="1" class="input" placeholder="Minutes valid" /><input name="maxUses" type="number" min="1" class="input" placeholder="Max uses (blank = ∞)" /></div>
+              <label class="opt"><input type="checkbox" name="oneTime" /> <span>One-time link</span></label>
+              <input name="note" class="input" placeholder="Note (who is it for?)" maxlength="200" />
+              <button class="btn btn-primary" type="submit">Create link</button>
+            </form>
+          </div>
+          <div class="card space-y-3">
+            <h2 class="font-bold text-white">Signed link to any page</h2>
+            <form id="lnPathForm" class="space-y-2" novalidate>
+              <input name="path" class="input font-mono" placeholder="/services.html" required />
+              <textarea name="params" class="input font-mono !min-h-[3rem]" placeholder="key=value (one per line)"></textarea>
+              <input name="encrypt" class="input font-mono" placeholder="Encrypt these parameters (comma separated)" />
+              <div class="grid grid-cols-2 gap-2"><input name="minutes" type="number" min="1" class="input" placeholder="Minutes valid" /><input name="maxUses" type="number" min="1" class="input" placeholder="Max uses (blank = ∞)" /></div>
+              <label class="opt"><input type="checkbox" name="oneTime" /> <span>One-time link</span></label>
+              <input name="note" class="input" placeholder="Note" maxlength="200" />
+              <button class="btn btn-primary" type="submit">Create link</button>
+            </form>
+          </div>
+        </div>
+        <div id="lnResult" class="hidden card"></div>
+        <div class="card p-0 overflow-x-auto">
+          <div class="flex items-center justify-between p-6 pb-2"><h2 class="font-bold text-white">Links</h2><button class="btn btn-danger btn-sm" id="lnRevokeAll">Revoke all active</button></div>
+          <table class="tbl"><thead><tr><th>PATH</th><th>STATUS</th><th>EXPIRES</th><th>USES</th><th>NOTE</th><th></th></tr></thead><tbody id="lnList"></tbody></table>
+        </div>
+      </section>
+
+      <!-- Mechanisms -->
+      <section data-pane="mechanisms" class="hidden mt-6 space-y-6">
+        <form id="mechForm" class="card space-y-3" novalidate>
+          <h2 class="font-bold text-white">Security mechanisms</h2>
+          <label class="opt"><input type="checkbox" name="url_policies_enabled" /> <span><b>Per-URL policies</b> — apply the URL policies tab.</span></label>
+          <label class="opt"><input type="checkbox" name="signed_urls_enabled" /> <span><b>Signed links</b> — off = every signed link is refused (kill switch).</span></label>
+          <label class="opt"><input type="checkbox" name="param_encryption_enabled" /> <span><b>Encrypted parameters</b> — off = encrypted links are refused.</span></label>
+          <label class="opt"><input type="checkbox" name="geo_lookup_enabled" /> <span><b>GeoIP database lookup</b> when the edge does not supply a country.</span></label>
+          <label class="opt"><input type="checkbox" name="device_binding" /> <span><b>Device-bound sessions</b> — a session only works in the browser it was opened in.</span></label>
+          <div class="grid sm:grid-cols-2 gap-3">
+            <div><label class="label">Default link lifetime (minutes)</label><input name="link_default_minutes" type="number" min="1" class="input" /></div>
+            <div><label class="label">Maximum link lifetime (minutes)</label><input name="link_max_minutes" type="number" min="1" class="input" /></div>
+          </div>
+          <p class="text-xs text-slate-500">IP, country and device switches are on the Policy tab.</p>
+          <div class="flex justify-end"><button class="btn btn-primary" type="submit">Save</button></div>
+        </form>
+        <div class="grid lg:grid-cols-2 gap-6">
+          <div class="card"><h2 class="font-bold text-white">Keys &amp; status</h2><dl id="mechStatus" class="kv mt-4"></dl></div>
+          <div class="card space-y-3"><h2 class="font-bold text-white">GeoIP lookup</h2>
+            <form id="geoForm" class="flex gap-2" novalidate><input name="ip" class="input font-mono" placeholder="8.8.8.8" /><button class="btn btn-ghost" type="submit">Look up</button></form>
+            <p id="geoResult" class="text-sm text-slate-300"></p></div>
+        </div>
+      </section>
 
       <!-- Overview -->
       <section data-pane="overview" class="mt-6 space-y-6">
@@ -317,6 +458,7 @@
       fillPolicy(p, e);
       renderRules();
       renderDevices();
+      renderRestrict();
       return true;
     }
 
@@ -404,6 +546,7 @@
           ${d.status !== 'revoked' && !d.current ? `<button class="btn btn-danger btn-sm" data-device="${esc(d.id)}" data-status="revoked">Revoke</button>` : ''}
           ${d.status === 'revoked' ? `<button class="btn btn-ghost btn-sm" data-device="${esc(d.id)}" data-status="registered">Restore</button>` : ''}
           <button class="btn btn-ghost btn-sm" data-label="${esc(d.id)}" data-current-label="${esc(d.label || '')}">Label</button>
+          <button class="btn btn-ghost btn-sm" data-cert="${esc(d.id)}" title="${esc(d.cert_fingerprint ? 'sha256 ' + d.cert_fingerprint : 'Bind a client certificate (mTLS)')}">${d.cert_fingerprint ? 'Cert ✓' : 'Cert'}</button>
           ${!d.current ? `<button class="btn btn-ghost btn-sm" data-del-device="${esc(d.id)}">Delete</button>` : ''}
         </td></tr>`).join('') : empty(6, 'No devices recorded yet.');
 
@@ -506,6 +649,143 @@
       } catch (e) { $('audit').innerHTML = empty(5, e.message); }
     }
 
+    // ----- Restrict access (IP / range, country, device) -----
+    const policyBody = (p, patch) => ({ force_https: p.force_https, hsts: p.hsts, ip_mode: p.ip_mode, geo_enabled: p.geo_enabled, geo_mode: p.geo_mode,
+      countries: p.countries || [], unknown_country: p.unknown_country, device_mode: p.device_mode, allowed_hosts: p.allowed_hosts || [],
+      session_max_hours: p.session_max_hours, session_idle_minutes: p.session_idle_minutes, login_alerts: p.login_alerts, ...patch });
+    const row = (left, sub, btn) => `<div class="card-ink flex items-center justify-between gap-3"><div class="min-w-0"><p class="text-sm text-white font-mono break-all">${left}</p><p class="text-xs text-slate-500">${sub}</p></div>${btn}</div>`;
+    function renderRestrict() {
+      if (!data) return;
+      const p = data.policy;
+      const blocked = (data.rules || []).filter((r) => r.action === 'block' && r.active);
+      $('rIpList').innerHTML = blocked.length ? blocked.map((r) => row(esc(r.cidr), `${r.expiresAt ? 'until ' + esc(fmtDateTime(r.expiresAt)) : 'permanent'}${r.note ? ' · ' + esc(r.note) : ''}`,
+        `<button class="btn btn-ghost btn-sm" data-del-rule="${esc(r.id)}">Unblock</button>`)).join('') : '<p class="empty !py-3">No restricted IPs.</p>';
+      if (!$('rCountry').options.length) $('rCountry').innerHTML = COUNTRIES.map((c) => `<option value="${c.code}">${flag(c.code)} ${esc(c.name)} (${c.code})</option>`).join('');
+      const allowMode = p.geo_enabled && p.geo_mode === 'allow';
+      $('rCountryMode').textContent = !p.geo_enabled ? 'Country rules are currently off; restricting a country turns them on.' : allowMode ? `Allow-only mode: only ${p.countries.join(', ')} may connect. Restricting a country removes it from that list.` : 'Block mode: every country except the ones below may connect.';
+      const blockedC = p.geo_enabled && p.geo_mode === 'block' ? p.countries : [];
+      $('rCountryList').innerHTML = blockedC.length ? blockedC.map((c) => row(`${flag(c)} ${esc(cname(c))}`, esc(c), `<button class="btn btn-ghost btn-sm" data-unblock-country="${esc(c)}">Unblock</button>`)).join('') : '<p class="empty !py-3">No restricted countries.</p>';
+      const revoked = (data.devices || []).filter((d) => d.status === 'revoked');
+      $('rDeviceList').innerHTML = revoked.length ? revoked.map((d) => row(esc(d.code), `${esc(d.label || d.owner?.email || 'anonymous')} · ${esc(browser(d.user_agent))} · last IP ${esc(d.last_ip || '—')}`,
+        `<button class="btn btn-ghost btn-sm" data-device="${esc(d.id)}" data-status="registered">Restore</button>`)).join('') : '<p class="empty !py-3">No revoked devices.</p>';
+    }
+    $('rIpForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = e.target;
+      busy(f.querySelector('[type=submit]'), async () => {
+        const r = await post('/api/admin/security/ip-rules', { cidr: f.elements.cidr.value, action: f.elements.action.value, minutes: Number(f.elements.minutes.value), note: f.elements.note.value });
+        toast(`${f.elements.action.value === 'block' ? 'Restricted' : 'Allowed'} ${r.cidr}.`); f.reset(); await load();
+      });
+    });
+    $('rCountryForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const c = $('rCountry').value, p = data.policy;
+      const patch = p.geo_enabled && p.geo_mode === 'allow'
+        ? { countries: p.countries.filter((x) => x !== c) }
+        : { geo_enabled: true, geo_mode: 'block', countries: [...new Set([...(p.geo_mode === 'block' ? p.countries : []), c])] };
+      busy(e.target.querySelector('[type=submit]'), async () => { await post('/api/admin/security/policy', policyBody(p, patch)); toast(`${cname(c)} restricted.`); await load(); });
+    });
+    $('rDeviceForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const raw = e.target.elements.code.value.toUpperCase().replace(/[^0-9A-F]/g, '');
+      const code = raw.length === 8 ? `${raw.slice(0, 4)}-${raw.slice(4)}` : '';
+      const d = (data.devices || []).find((x) => x.code === code);
+      if (!d) { toast(code ? 'No device with this code has visited the site yet.' : 'Enter the 8-character device code.', 'error'); return; }
+      busy(e.target.querySelector('[type=submit]'), async () => { await post(`/api/admin/security/devices/${d.id}`, { status: 'revoked' }); toast(`Device ${code} revoked: it has no access any more.`); e.target.reset(); await load(); });
+    });
+
+    // ----- URL security (policies, links, mechanisms) -----
+    let url = null;
+    const csv = (s) => String(s || '').split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+    async function loadUrl() {
+      try { url = await api('/api/admin/security/url'); } catch (e) { $('upList').innerHTML = empty(4, e.message); return; }
+      if (!url.ready) $('warnings').insertAdjacentHTML('beforeend', `<div class="warn">⚠ ${esc(url.warning || 'URL security is not set up.')}</div>`);
+      $('upList').innerHTML = url.policies.length ? url.policies.map((p) => `<tr>
+        <td class="font-mono text-white">${esc(p.pattern)}<div class="text-xs text-slate-500 font-sans">${esc(p.name)}</div></td>
+        <td class="text-xs space-x-1">${[p.require_login && 'login', p.require_signature && 'signed link', p.encrypted_params.length && 'encrypted: ' + p.encrypted_params.join(','),
+          p.ip_mode === 'allowlist' && 'IP allowlist (' + p.allow_cidrs.length + ')', p.block_cidrs.length && 'IP blocks (' + p.block_cidrs.length + ')',
+          p.geo_mode !== 'inherit' && (p.geo_mode === 'allow' ? 'only ' : 'block ') + p.countries.join(','), p.device_mode !== 'inherit' && 'device: ' + p.device_mode]
+          .filter(Boolean).map((t) => pill(t, 'sky')).join(' ') || pill('no extra rules', 'slate')}</td>
+        <td>${p.enabled ? pill('on', 'green') : pill('off', 'slate')}</td>
+        <td class="whitespace-nowrap"><button class="btn btn-ghost btn-sm" data-edit-policy="${esc(p.id)}">Edit</button> <button class="btn btn-danger btn-sm" data-del-policy="${esc(p.id)}">Delete</button></td></tr>`).join('') : empty(4, 'No URL policies.');
+      const s = url.settings, f = $('mechForm');
+      for (const k of ['url_policies_enabled', 'signed_urls_enabled', 'param_encryption_enabled', 'geo_lookup_enabled', 'device_binding']) f.elements[k].checked = Boolean(s[k]);
+      f.elements.link_default_minutes.value = s.link_default_minutes; f.elements.link_max_minutes.value = s.link_max_minutes;
+      const k = url.keys, g = url.geo;
+      $('mechStatus').innerHTML = `<dt>Encryption key</dt><dd>${k.encryption.configured ? pill('active: ' + k.encryption.active, 'green') + ' ' + esc(k.encryption.keyIds.length) + ' key(s)' : pill('URL_ENCRYPTION_KEYS missing', 'red')}</dd>
+        <dt>Signing key</dt><dd>${k.signing.configured ? pill('active: ' + k.signing.active, 'green') + ' ' + esc(k.signing.keyIds.length) + ' key(s)' : pill('URL_SIGNING_KEYS missing', 'red')}</dd>
+        <dt>GeoIP database</dt><dd>${g.loaded ? pill(g.database, 'green') + ' ' + esc((g.builtAt || '').slice(0, 10)) : pill(g.configured ? 'error: ' + (g.error || '') : 'GEOIP_DB_PATH not set', 'amber')}</dd>
+        <dt>GeoIP cache</dt><dd>${esc(g.cacheEntries)} entries · ${esc(g.cacheHits)} hits / ${esc(g.cacheMisses)} misses</dd>
+        <dt>Trusted proxies</dt><dd class="font-mono">${esc(url.trustedProxies)}</dd>
+        <dt>mTLS via proxy</dt><dd>${url.clientCertProxy ? pill('configured', 'green') : pill('off', 'slate')}</dd>
+        <dt>Your country</dt><dd>${flag(url.you.country)} ${esc(cname(url.you.country))} ${url.you.countrySource ? '(' + esc(url.you.countrySource) + ')' : ''}</dd>
+        <dt>Your certificate</dt><dd class="font-mono">${esc(url.you.certFingerprint ? url.you.certFingerprint.slice(0, 16) + '…' : 'none')}</dd>`;
+    }
+    function fillPolicyForm(p = {}) {
+      const f = $('upForm');
+      f.elements.id.value = p.id || ''; f.elements.pattern.value = p.pattern || ''; f.elements.name.value = p.name || ''; f.elements.note.value = p.note || '';
+      f.elements.enabled.checked = p.enabled !== false; f.elements.require_login.checked = Boolean(p.require_login); f.elements.require_signature.checked = Boolean(p.require_signature);
+      f.elements.encrypted_params.value = (p.encrypted_params || []).join(', '); f.elements.allow_cidrs.value = (p.allow_cidrs || []).join('\n'); f.elements.block_cidrs.value = (p.block_cidrs || []).join('\n');
+      f.elements.countries.value = (p.countries || []).join(', ');
+      f.elements.ip_mode.value = p.ip_mode || 'inherit'; f.elements.geo_mode.value = p.geo_mode || 'inherit'; f.elements.unknown_country.value = p.unknown_country || 'deny'; f.elements.device_mode.value = p.device_mode || 'inherit';
+    }
+    $('upReset').addEventListener('click', () => fillPolicyForm());
+    $('upForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = e.target, v = (n) => f.elements[n].value;
+      const body = { id: v('id') || undefined, pattern: v('pattern'), name: v('name'), note: v('note'), enabled: f.elements.enabled.checked, require_login: f.elements.require_login.checked,
+        require_signature: f.elements.require_signature.checked, encrypted_params: csv(v('encrypted_params')), ip_mode: v('ip_mode'), allow_cidrs: csv(v('allow_cidrs')), block_cidrs: csv(v('block_cidrs')),
+        geo_mode: v('geo_mode'), countries: csv(v('countries')).map((c) => c.toUpperCase()), unknown_country: v('unknown_country'), device_mode: v('device_mode') };
+      busy(f.querySelector('[type=submit]'), async () => { await post('/api/admin/security/url-policies', body); toast('Policy saved and in force.'); fillPolicyForm(); await loadUrl(); });
+    });
+    $('mechForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = e.target, body = {};
+      for (const k of ['url_policies_enabled', 'signed_urls_enabled', 'param_encryption_enabled', 'geo_lookup_enabled', 'device_binding']) body[k] = f.elements[k].checked;
+      body.link_default_minutes = Number(f.elements.link_default_minutes.value); body.link_max_minutes = Number(f.elements.link_max_minutes.value);
+      busy(f.querySelector('[type=submit]'), async () => { await post('/api/admin/security/url-settings', body); toast('Mechanisms saved.'); await loadUrl(); });
+    });
+    $('geoForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      busy(e.target.querySelector('[type=submit]'), async () => { const r = await post('/api/admin/security/geo-lookup', { ip: e.target.elements.ip.value }); $('geoResult').innerHTML = `${esc(r.ip)} → ${flag(r.country)} ${esc(r.country ? cname(r.country) : 'unknown')}`; });
+    });
+
+    async function loadLinks() {
+      try {
+        const [{ links }, { reports }] = await Promise.all([api('/api/admin/security/links'), api('/api/admin/security/reports').catch(() => ({ reports: [] }))]);
+        $('lnReports').innerHTML = reports.length ? reports.map((r) => `<option value="${esc(r.id)}">${esc(r.organization || '—')} · ${esc(r.service || 'Report')} · ${esc(fmtDateTime(r.createdAt))}</option>`).join('') : '<option value="">No reports uploaded yet</option>';
+        const kind = { active: 'green', used: 'slate', expired: 'slate', revoked: 'red' };
+        $('lnList').innerHTML = links.length ? links.map((l) => `<tr>
+          <td class="font-mono text-xs">${esc(l.path)}${l.encryptedKeys.length ? ' ' + pill('encrypted', 'sky') : ''}</td>
+          <td>${pill(l.status, kind[l.status])}</td><td class="text-xs">${esc(fmtDateTime(l.expiresAt))}</td>
+          <td class="text-xs">${esc(l.useCount)}${l.maxUses ? ' / ' + esc(l.maxUses) : ''}${l.lastUsedIp ? `<div class="text-slate-500 font-mono">${esc(l.lastUsedIp)}</div>` : ''}</td>
+          <td class="text-xs text-slate-400">${esc(l.note || '')}</td>
+          <td>${l.status === 'active' ? `<button class="btn btn-danger btn-sm" data-revoke-link="${esc(l.id)}">Revoke</button>` : ''}</td></tr>`).join('') : empty(6, 'No signed links yet.');
+      } catch (e) { $('lnList').innerHTML = empty(6, e.message); }
+    }
+    function showLink(r) {
+      $('lnResult').classList.remove('hidden');
+      $('lnResult').innerHTML = `<p class="text-sm text-emerald-300 font-semibold">Link created — copy it now, it is not stored and cannot be shown again.</p>
+        ${r.protected ? '' : '<p class="warn mt-2">This path has no policy requiring a signed link, so it can also be opened without one. Add a URL policy with “Only through a signed link”.</p>'}
+        <div class="flex gap-2 mt-3"><input class="input font-mono text-xs" readonly value="${esc(r.url)}" id="lnUrl" /><button class="btn btn-primary" type="button" id="lnCopy">Copy</button></div>
+        <p class="text-xs text-slate-500 mt-2">Expires ${esc(fmtDateTime(r.expiresAt))}</p>`;
+      $('lnCopy').onclick = () => { navigator.clipboard?.writeText(r.url); toast('Copied.'); };
+    }
+    const linkLimits = (f) => ({ minutes: f.elements.minutes.value ? Number(f.elements.minutes.value) : undefined, maxUses: f.elements.maxUses.value || null, oneTime: f.elements.oneTime.checked, note: f.elements.note.value });
+    $('lnReportForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = e.target;
+      busy(f.querySelector('[type=submit]'), async () => { showLink(await post('/api/admin/security/links', { kind: 'report', reportId: f.elements.reportId.value, ...linkLimits(f) })); await loadLinks(); });
+    });
+    $('lnPathForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = e.target, enc = new Set(csv(f.elements.encrypt.value));
+      const params = f.elements.params.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const i = l.indexOf('='); const key = i < 0 ? l : l.slice(0, i); return { key, value: i < 0 ? '' : l.slice(i + 1), encrypt: enc.has(key) }; });
+      busy(f.querySelector('[type=submit]'), async () => { showLink(await post('/api/admin/security/links', { kind: 'path', path: f.elements.path.value.trim(), params, ...linkLimits(f) })); await loadLinks(); });
+    });
+    $('lnRevokeAll').addEventListener('click', (e) => { if (confirm('Revoke every active signed link?')) busy(e.target, async () => { const r = await post('/api/admin/security/links/revoke-all', {}); toast(`${r.revoked} link(s) revoked.`); await loadLinks(); }); });
+    loaders.urlpolicies = loadUrl; loaders.mechanisms = loadUrl; loaders.links = loadLinks; loaders.restrict = renderRestrict;
+
     // ----- buttons -----
     document.addEventListener('click', (e) => {
       const b = e.target.closest('button');
@@ -521,6 +801,11 @@
       else if (d.delExempt) run(() => del(`/api/admin/security/exempt/${d.delExempt}`), 'Exemption removed.');
       else if (d.revokeSession) run(() => post(`/api/admin/security/sessions/${d.revokeSession}/revoke`, {}), 'Session revoked.', loadSessions);
       else if (d.revokeUser) { if (confirm('End every session of this user?')) run(() => post(`/api/admin/security/users/${d.revokeUser}/revoke-sessions`, {}), 'All sessions ended.', loadSessions); }
+      else if (d.unblockCountry) run(() => post('/api/admin/security/policy', policyBody(data.policy, { countries: data.policy.countries.filter((c) => c !== d.unblockCountry) })), `${cname(d.unblockCountry)} unblocked.`);
+      else if (d.editPolicy) { fillPolicyForm(url.policies.find((p) => p.id === d.editPolicy)); $('upForm').scrollIntoView({ behavior: 'smooth' }); }
+      else if (d.delPolicy) { if (confirm('Delete this URL policy?')) run(() => del(`/api/admin/security/url-policies/${d.delPolicy}`), 'Policy deleted.', loadUrl); }
+      else if (d.revokeLink) run(() => post(`/api/admin/security/links/${d.revokeLink}/revoke`, {}), 'Link revoked.', loadLinks);
+      else if (d.cert) { const c = prompt('Paste the client certificate (PEM) or its SHA-256 fingerprint. Leave empty to remove.', ''); if (c !== null) run(() => post(`/api/admin/security/devices/${d.cert}/certificate`, { certificate: c }), c ? 'Certificate bound to device.' : 'Certificate removed.'); }
       else if (d.blockIp) { if (confirm(`Block ${d.blockIp} permanently?`)) run(() => post('/api/admin/security/ip-rules', { cidr: d.blockIp, action: 'block', minutes: 0, note: 'Blocked from access log' }), 'IP blocked.', async () => { await load(); await loadLogs(); }); }
     });
 

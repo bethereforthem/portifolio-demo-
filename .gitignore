@@ -20,3 +20,6 @@ npm-debug.log*
 Thumbs.db
 
 .freebuff/
+
+# GeoIP database (downloaded by npm run geoip:update)
+data/

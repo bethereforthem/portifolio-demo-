@@ -41,6 +41,10 @@ Confirmation and reset links are created by Supabase and emailed through Gmail S
 
 All website content (services, statistics, contact details, FAQ, testimonials, events) is stored in the database and edited in the admin panel. The JSON API is in `lib/api.mjs` and `lib/api-content.mjs`; shared front-end code is in `assets/app.js` and `assets/app.css`.
 
+## URL security and access control
+
+Site-wide and per-URL restrictions (IP/CIDR, country, approved devices and mTLS), HMAC-signed links, AES-256-GCM encrypted parameters, and the admin page `admin-security.html`. Setup, environment variables, API and limitations are in **[SECURITY.md](SECURITY.md)**. Run `npm test` for the security test suite.
+
 ## Live threat intelligence (Exa)
 
 The "Live Threat Intelligence" section on the landing page searches the web through [Exa](https://exa.ai) and renders the top sources with their highlights. The search runs on the server in `lib/exa-search.mjs`: `exa-js` is imported there only, the client is created from `EXA_API_KEY`, and results are returned as JSON by `server.mjs`.

@@ -17,7 +17,8 @@ Dashboard menu names can change a little between Supabase versions. If a label l
 3. Click **New query** again, paste all of [`migrations/20261128000000_features.sql`](migrations/20261128000000_features.sql) and click **Run** (expert ratings, and articles by verified experts).
 4. Click **New query** again, paste all of [`migrations/20261129000000_platform.sql`](migrations/20261129000000_platform.sql) and click **Run** (website content, contact inbox, notifications, quizzes, events, and the database functions and triggers).
 5. Click **New query** again, paste all of [`seed.sql`](seed.sql) and click **Run**. This fills the website content, 7 services, 15 articles, 6 courses with lessons and quizzes, 10 threat alerts, 10 FAQs, 6 testimonials and 5 upcoming events. This adds the services, three learning articles, two sample courses and three threat alerts.
-6. Check **Table Editor**: you should see 25 tables, each marked with RLS enabled.
+6. Then run [`migrations/20261130000000_access_control.sql`](migrations/20261130000000_access_control.sql) and [`migrations/20261201000000_url_security.sql`](migrations/20261201000000_url_security.sql) the same way (access control and URL security, see ../SECURITY.md).
+7. Check **Table Editor**: you should see 25 tables, each marked with RLS enabled.
 
 Always run them in this order: `…27…_init.sql`, `…28…_features.sql`, `…29…_platform.sql`, then `seed.sql`. All three are safe to run again: they skip what already exists and create what is missing. If a run stops with an error, fix it and run the same file again. Paste the **whole** file each time. If you need to start again, create a new project.
 

@@ -7,7 +7,10 @@
   "scripts": {
     "start": "node server.mjs",
     "dev": "node server.mjs",
-    "check": "node scripts/check-setup.mjs"
+    "check": "node scripts/check-setup.mjs",
+    "test": "node --test --test-reporter=spec \"test/*.test.mjs\"",
+    "keys": "node scripts/generate-url-keys.mjs",
+    "geoip:update": "node scripts/update-geoip.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.119.2",

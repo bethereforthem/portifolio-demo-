@@ -115,6 +115,26 @@ else if (process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD) {
   }
 }
 
+console.log("\n6. Advanced URL security");
+const { keyStatus } = await import("../lib/url-crypto.mjs");
+const ks = keyStatus();
+if (ks.error) bad(ks.error, "Run `npm run keys` and paste the output into .env.");
+else {
+  if (ks.encryption.configured) ok(`URL_ENCRYPTION_KEYS: ${ks.encryption.keyIds.length} key(s), active ${ks.encryption.active}`);
+  else bad("URL_ENCRYPTION_KEYS is empty (encrypted links are refused)", "Run `npm run keys`.");
+  if (ks.signing.configured) ok(`URL_SIGNING_KEYS: ${ks.signing.keyIds.length} key(s), active ${ks.signing.active}`);
+  else bad("URL_SIGNING_KEYS is empty (signed links are refused)", "Run `npm run keys`.");
+}
+const urlTables = await admin.from("signed_links").select("id").limit(1);
+if (urlTables.error) bad("URL-security migration not run", "Run supabase/migrations/20261201000000_url_security.sql in the SQL Editor.");
+else ok("URL-security tables exist");
+if (process.env.GEOIP_DB_PATH) {
+  const { geoStatus } = await import("../lib/geoip.mjs");
+  const g = geoStatus();
+  if (g.loaded) ok(`GeoIP database loaded (${g.database})`);
+  else bad("GeoIP database could not be loaded: " + g.error, "Run `npm run geoip:update`.");
+} else console.log("  · GEOIP_DB_PATH is empty (optional: countries then come only from the ngrok edge)");
+
 console.log("\nAlso check by hand in the Supabase dashboard:");
 console.log("  · Authentication → Multi-Factor: TOTP enabled (needed for the MFA buttons and the admin panel)");
 console.log(problems ? `\n${problems} problem(s) to fix.` : "\nAll good — run `npm start` and open the site.");
