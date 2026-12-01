@@ -37,7 +37,8 @@
     <div id="blocked" class="hidden mt-8 card"></div>
 
     <div id="panel" class="hidden mt-6">
-      <div id="warnings" class="space-y-3"></div>
+      <div id="notices" class="space-y-3"></div>
+      <div id="warnings" class="space-y-3 mt-3"></div>
       <nav class="mt-6 flex flex-wrap gap-1" role="tablist" id="tabs">
         <button class="tab" data-tab="restrict">⛔ Restrict access</button>
         <button class="tab active" data-tab="overview">Overview</button>
@@ -382,6 +383,17 @@
     const $ = (id) => document.getElementById(id);
     const post = (url, body) => api(url, { method: 'POST', body });
     const del = (url) => api(url, { method: 'DELETE' });
+    // Shows what the server did on your behalf (note) and why a rule may not have the
+    // effect you expect (warnings). Stays on screen until dismissed.
+    function report(r, message) {
+      toast(message);
+      const items = [...(r?.note ? [['ok', r.note]] : []), ...(r?.warnings || []).map((w) => ['warn', w])];
+      if (r?.revokedDevices?.length) items.push(['ok', `Browsers seen with this MAC were revoked too: ${r.revokedDevices.join(', ')}.`]);
+      $('notices').innerHTML = items.map(([kind, text]) => `<div class="card ${kind === 'warn' ? 'border-amber-400/60' : 'border-emerald-400/50'} flex gap-3 items-start text-sm">
+        <span>${kind === 'warn' ? '⚠️' : '✅'}</span><p class="flex-1 ${kind === 'warn' ? 'text-amber-200' : 'text-emerald-200'}">${esc(text)}</p>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="this.parentElement.remove()">Dismiss</button></div>`).join('');
+      if (items.length) $('notices').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
     let data = null;
     let selectedCountries = new Set();
 
@@ -518,7 +530,7 @@
         session_idle_minutes: Number(f.elements.session_idle_minutes.value),
         login_alerts: f.elements.login_alerts.checked,
       };
-      busy(f.querySelector('[type=submit]'), async () => { await post('/api/admin/security/policy', body); toast('Policy saved and in force.'); await load(); });
+      busy(f.querySelector('[type=submit]'), async () => { const r = await post('/api/admin/security/policy', body); report(r, 'Policy saved and in force.'); await load(); });
     });
 
     // ----- IP rules -----
@@ -537,7 +549,7 @@
       const f = e.target;
       busy(f.querySelector('[type=submit]'), async () => {
         const r = await post('/api/admin/security/ip-rules', { cidr: f.elements.cidr.value, action: f.elements.action.value, minutes: Number(f.elements.minutes.value), note: f.elements.note.value });
-        toast(`Rule saved for ${r.cidr}.`); f.reset(); await load();
+        report(r, `Rule saved for ${r.cidr}.`); f.reset(); await load();
       });
     });
 
@@ -683,7 +695,7 @@
       const f = e.target;
       busy(f.querySelector('[type=submit]'), async () => {
         const r = await post('/api/admin/security/ip-rules', { cidr: f.elements.cidr.value, action: f.elements.action.value, minutes: Number(f.elements.minutes.value), note: f.elements.note.value });
-        toast(`${f.elements.action.value === 'block' ? 'Restricted' : 'Allowed'} ${r.cidr}.`); f.reset(); await load();
+        report(r, `${f.elements.action.value === 'block' ? 'Restricted' : 'Allowed'} ${r.cidr}.`); f.reset(); await load();
       });
     });
     $('rCountryForm').addEventListener('submit', (e) => {
@@ -692,7 +704,7 @@
       const patch = p.geo_enabled && p.geo_mode === 'allow'
         ? { countries: p.countries.filter((x) => x !== c) }
         : { geo_enabled: true, geo_mode: 'block', countries: [...new Set([...(p.geo_mode === 'block' ? p.countries : []), c])] };
-      busy(e.target.querySelector('[type=submit]'), async () => { await post('/api/admin/security/policy', policyBody(p, patch)); toast(`${cname(c)} restricted.`); await load(); });
+      busy(e.target.querySelector('[type=submit]'), async () => { const r = await post('/api/admin/security/policy', policyBody(p, patch)); report(r, `${cname(c)} restricted.`); await load(); });
     });
     function renderMacs() {
       if (!url) return;
@@ -707,7 +719,7 @@
       if (/^[0-9a-f]{2}([:-][0-9a-f]{2}){5}$|^[0-9a-f]{4}.[0-9a-f]{4}.[0-9a-f]{4}$|^[0-9a-f]{12}$/i.test(input)) {
         busy(e.target.querySelector('[type=submit]'), async () => {
           const r = await post('/api/admin/security/mac-rules', { mac: input, minutes: Number(e.target.elements.minutes.value), note: e.target.elements.note.value });
-          toast(`MAC ${r.mac.toUpperCase()} blocked.`); e.target.reset(); await loadUrl();
+          report(r, `MAC ${r.mac.toUpperCase()} blocked.`); e.target.reset(); await load(); await loadUrl();
         });
         return;
       }
@@ -815,7 +827,7 @@
     document.addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b || !$('panel').contains(b)) return;
-      const run = (fn, msg, after = load) => busy(b, async () => { await fn(); toast(msg); await after(); });
+      const run = (fn, msg, after = load) => busy(b, async () => { const r = await fn(); report(r, msg); await after(); });
       const d = b.dataset;
       if (d.reload === 'tls') loadTls(true);
       else if (d.reload) loaders[d.reload]();
@@ -826,7 +838,7 @@
       else if (d.delExempt) run(() => del(`/api/admin/security/exempt/${d.delExempt}`), 'Exemption removed.');
       else if (d.revokeSession) run(() => post(`/api/admin/security/sessions/${d.revokeSession}/revoke`, {}), 'Session revoked.', loadSessions);
       else if (d.revokeUser) { if (confirm('End every session of this user?')) run(() => post(`/api/admin/security/users/${d.revokeUser}/revoke-sessions`, {}), 'All sessions ended.', loadSessions); }
-      else if (d.delMac) run(() => del(`/api/admin/security/mac-rules/${d.delMac}`), 'MAC address unblocked.', loadUrl);
+      else if (d.delMac) run(() => del(`/api/admin/security/mac-rules/${d.delMac}`), 'MAC address unblocked (browsers revoked because of it are restored).', async () => { await load(); await loadUrl(); });
       else if (d.unblockCountry) run(() => post('/api/admin/security/policy', policyBody(data.policy, { countries: data.policy.countries.filter((c) => c !== d.unblockCountry) })), `${cname(d.unblockCountry)} unblocked.`);
       else if (d.editPolicy) { fillPolicyForm(url.policies.find((p) => p.id === d.editPolicy)); $('upForm').scrollIntoView({ behavior: 'smooth' }); }
       else if (d.delPolicy) { if (confirm('Delete this URL policy?')) run(() => del(`/api/admin/security/url-policies/${d.delPolicy}`), 'Policy deleted.', loadUrl); }
