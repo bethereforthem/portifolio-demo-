@@ -1,0 +1,41 @@
+# Template for when the site gets its OWN domain (e.g. cyber.example.rw) and
+# Apache terminates TLS itself instead of ngrok. Replace the domain, then:
+#   sudo apt install certbot python3-certbot-apache
+#   sudo a2enmod ssl headers proxy proxy_http rewrite
+#   sudo certbot certonly --apache -d cyber.example.rw   (auto-renews via certbot.timer)
+#   sudo systemctl status certbot.timer                   (renewal check twice a day)
+# In .env: SITE_URL=https://cyber.example.rw  TRUST_PROXY=1  ALLOWED_HOSTS=cyber.example.rw
+# DNS: A/AAAA records -> server IP; add a CAA record: 0 issue "letsencrypt.org"
+
+<VirtualHost *:80>
+    ServerName cyber.example.rw
+    # HTTP -> HTTPS for everything (pages and API)
+    RewriteEngine On
+    RewriteRule ^ https://cyber.example.rw%{REQUEST_URI} [R=308,L]
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName cyber.example.rw
+
+    SSLEngine on
+    SSLCertificateFile    /etc/letsencrypt/live/cyber.example.rw/fullchain.pem
+    SSLCertificateKeyFile /etc/letsencrypt/live/cyber.example.rw/privkey.pem
+
+    # Mozilla "intermediate" profile: TLS 1.2 and 1.3 only, strong AEAD ciphers.
+    SSLProtocol             -all +TLSv1.2 +TLSv1.3
+    SSLCipherSuite          ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305
+    SSLHonorCipherOrder     off
+    SSLSessionTickets       off
+    SSLCompression          off
+    SSLUseStapling          on
+
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+    ProxyPreserveHost On
+    ProxyRequests Off
+    RequestHeader set X-Forwarded-Proto "https"
+    ProxyPass        / http://127.0.0.1:5000/ retry=0
+    ProxyPassReverse / http://127.0.0.1:5000/
+</VirtualHost>
+
+SSLStaplingCache "shmcb:logs/ssl_stapling(32768)"

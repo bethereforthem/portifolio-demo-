@@ -1,0 +1,14 @@
+[Unit]
+Description=ngrok edge for ThinkBig Lin Cyber (TLS, geo headers, IP blocks)
+After=network-online.target apache2.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kayigire
+ExecStart=/usr/local/bin/ngrok http 80 --url https://egomaniac-viewless-brick.ngrok-free.dev --traffic-policy-file /etc/ngrok-portfolio/policy.yml --log stdout --log-format logfmt
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

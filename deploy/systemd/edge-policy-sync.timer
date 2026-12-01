@@ -1,0 +1,10 @@
+[Unit]
+Description=Sync the ngrok edge policy every minute
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

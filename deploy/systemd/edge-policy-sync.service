@@ -1,0 +1,8 @@
+[Unit]
+Description=Sync blocked IPs from the security dashboard to the ngrok edge
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/var/www/portfolio
+ExecStart=/usr/bin/node scripts/sync-edge-policy.mjs /etc/ngrok-portfolio/policy.yml --restart ngrok-portfolio.service

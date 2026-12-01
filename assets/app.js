@@ -6,7 +6,7 @@ window.TB = (() => {
     </span>ThinkBig <span class="text-sky-400">Lin Cyber</span>`;
 
   // Pages that "next=" may point to after login (prevents open redirects).
-  const NEXT_PAGES = new Set(["dashboard", "support", "services", "security", "admin", "courses", "learn", "events"]);
+  const NEXT_PAGES = new Set(["dashboard", "support", "services", "security", "admin", "admin-security", "courses", "learn", "events"]);
 
   const esc = (s) =>
     String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);

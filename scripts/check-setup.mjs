@@ -71,7 +71,7 @@ for (const t of tables) {
   if (error) missing++;
 }
 if (missing) bad(`${missing} of ${tables.length} tables are missing`, "Run the 3 files in supabase/migrations/ (27, 28, 29) in the SQL Editor.");
-else ok("All 16 tables exist");
+else ok(`All ${tables.length} tables exist`);
 if (!missing) {
   const rating = await admin.from("issues").select("rating").limit(1);
   if (rating.error) bad("Second migration not run", "Run supabase/migrations/20261128000000_features.sql in the SQL Editor.");

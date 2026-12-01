@@ -9,7 +9,7 @@
 -- Website settings (edited later in the admin panel)
 -- -----------------------------------------------------------------------------
 insert into public.site_settings (key, value) values
-  ('company', '{"name": "ThinkBig Lin Cyber", "tagline": "Learn cybersecurity, get expert help, and protect your business.", "founder": "David Kayigamba", "founder_title": "Founder & CEO", "founder_quote": "We founded this company on one belief: security should never be a luxury."}'),
+  ('company', '{"name": "ThinkBig Lin Cyber", "tagline": "Learn cybersecurity, get expert help, and protect your business.", "founder_quote": "We founded this company on one belief: security should never be a luxury."}'),
   ('contact', '{"email": "hello@thinkbiglincyber.com", "phone": "+250 781 042 421", "address": "Innovation Tower, Kigali, Rwanda", "hours": "Monday – Friday, 8:00 – 18:00 (SOC 24/7)"}'),
   ('hero_words', '["24/7 Threat Monitoring", "Penetration Testing", "Cybersecurity Courses", "Expert Support", "Security Awareness Training"]'),
   ('stats', '[{"value": 500, "suffix": "+", "label": "Clients Protected"}, {"value": 12, "suffix": "M+", "label": "Threats Blocked Daily"}, {"value": 99, "suffix": ".9%", "label": "Uptime SLA"}, {"value": 24, "suffix": "/7", "label": "SOC Coverage"}]'),
@@ -36,7 +36,7 @@ insert into public.services (slug, name, description, image_url, sort_order, fea
   ('data', 'Data Protection & Compliance', 'Encryption, data loss prevention and audit-ready compliance for GDPR, PCI-DSS and ISO 27001.',
    'https://images.unsplash.com/photo-1563986768609-322da13575f3?auto=format&fit=crop&w=900&q=80', 5,
    array['Data classification', 'Encryption at rest and in transit', 'Audit preparation']),
-  ('training', 'Security Awareness Training', 'Phishing simulations and hands-on training that turn your team into a human firewall.',
+  ('training', 'Security Awareness Training', 'Phishing simulations and hands-on training that make your whole team a human firewall.',
    'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=900&q=80', 6,
    array['Phishing simulations', 'Short online courses', 'Progress reports for managers']),
   ('all', 'Full Suite — All Services', 'Every ThinkBig Lin Cyber service in one plan, with a dedicated security advisor.',
@@ -77,7 +77,7 @@ select v.title, v.topic, v.level, v.body, true from (values
   ('Cloud security basics', 'Cloud', 'intermediate',
    E'In the cloud, the provider secures the infrastructure, but you secure your data, users and configuration (the shared responsibility model).\n\nCommon mistakes are public storage buckets, too many admin accounts and missing logs.\n\nUse least privilege, MFA for all admins and continuous configuration checks.'),
   ('Threat modeling with STRIDE', 'Application security', 'advanced',
-   E'STRIDE groups threats into Spoofing, Tampering, Repudiation, Information disclosure, Denial of service and Elevation of privilege.\n\nFor each part of your system, ask which STRIDE threats apply and choose a control, for example MFA against spoofing or encryption against disclosure.\n\nDo threat modeling early, during design, and update it when the system changes.'),
+   E'STRIDE has six threat groups: Spoofing, Tampering, Repudiation, Information disclosure, Denial of service and Elevation of privilege.\n\nFor each part of your system, ask which STRIDE threats apply and choose a control, for example MFA against spoofing or encryption against disclosure.\n\nDo threat modeling early, during design, and update it when the system changes.'),
   ('How a penetration test works', 'Penetration testing', 'advanced',
    E'A penetration test follows clear phases: agreeing the scope and permission, reconnaissance, scanning, exploitation, and reporting.\n\nTesters only touch systems listed in the written scope.\n\nThe report explains each finding, its risk level and how to fix it, followed by a re-test.'),
   ('Incident response plans for small businesses', 'Incident response', 'advanced',
@@ -207,7 +207,7 @@ select v.n, v.t, v.q, v.r, v.o from (values
   ('Claudine Uwase', 'Owner, online shop', 'My Instagram business account was hacked. An expert on the support page guided me step by step and I got it back the same day.', 5, 3),
   ('Patrick Niyonzima', 'IT Lead, microfinance institution', 'Their SOC team detected a suspicious login at 2 am and stopped it before any money moved. That is real 24/7 protection.', 5, 4),
   ('Grace Ingabire', 'HR Director', 'The phishing awareness training changed how our staff read emails. Reported phishing attempts went up and incidents went down.', 4, 5),
-  ('Jean Bosco Mugabo', 'Software developer', 'The Secure Web Development course is practical. I now build access control into the database with RLS from day one.', 5, 6)
+  ('Jean Bosco Mugabo', 'Software developer', 'The Secure Web Development course is practical. I now put access control in the database with RLS from day one.', 5, 6)
 ) as v(n, t, q, r, o)
 where not exists (select 1 from public.testimonials t where t.author_name = v.n);
 

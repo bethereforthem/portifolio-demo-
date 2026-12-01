@@ -192,7 +192,7 @@
         if (res.ok) {
           showBanner('Welcome back, ' + (data.user?.name || 'member') + '! Opening your dashboard…', 'ok');
           // Only known pages are allowed as "next" (no open redirects).
-          const allowed = ['dashboard', 'support', 'services', 'security', 'admin', 'courses', 'learn', 'events'];
+          const allowed = ['dashboard', 'support', 'services', 'security', 'admin', 'admin-security', 'courses', 'learn', 'events'];
           const wanted = new URLSearchParams(window.location.search).get('next');
           const next = allowed.includes(wanted) ? wanted : 'dashboard';
           setTimeout(() => {

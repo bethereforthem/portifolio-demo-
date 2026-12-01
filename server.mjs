@@ -27,17 +27,34 @@ const { searchThreatIntel, ThreatSearchError } = await import("./lib/exa-search.
 const { adminClient, authClient, isSupabaseConfigured, logSecurityEvent, userClient } = await import(
   "./lib/supabase.mjs"
 );
-const { clearAttempts, isThrottled } = await import("./lib/rate-limit.mjs");
-const { isValidEmail, sendConfirmEmail, sendPasswordResetEmail } = await import("./lib/mailer.mjs");
+const { addFailure, clearAttempts, clearFailures, failureCount, isThrottled } = await import("./lib/rate-limit.mjs");
+const { isValidEmail, sendConfirmEmail, sendLoginAlertEmail, sendPasswordResetEmail } = await import("./lib/mailer.mjs");
 const { HttpError, bodyLimitFor, findRoute, runRoute } = await import("./lib/api.mjs");
 await import("./lib/api-content.mjs"); // registers the content, quiz, event and notification routes
+const access = await import("./lib/access-control.mjs");
+await import("./lib/api-security.mjs"); // registers the /api/admin/security routes
 
 const PORT = Number(process.env.PORT) || 3000;
+// Address to listen on. Behind a reverse proxy use 127.0.0.1 so the app can only be
+// reached through the proxy (and its access rules), never directly on its port.
+const HOST = process.env.HOST?.trim() || undefined;
 // Links in emails are built from SITE_URL, never from the request's Host header
 // (a forged Host header could otherwise send users to an attacker's site).
 let SITE_URL = (process.env.SITE_URL || `http://localhost:${PORT}`).replace(/\/+$/, "");
 const SECURE_COOKIES = SITE_URL.startsWith("https://");
 const MIN_PASSWORD = 12;
+const ACCOUNT_LOCK_FAILURES = 10; // failed logins per account (any IP) …
+const ACCOUNT_LOCK_MS = 15 * 60 * 1000; // … within this window lock the account
+
+// Host names this site answers to. Anything else (raw IPs, other domains pointed
+// at the server, forged Host headers) is refused with 421.
+const SITE_HOST = new URL(SITE_URL).hostname.toLowerCase();
+const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]", "::1"];
+const ENV_HOSTS = (process.env.ALLOWED_HOSTS ?? "")
+  .split(",")
+  .map((h) => h.trim().toLowerCase())
+  .filter(Boolean);
+const BASE_HOSTS = new Set([SITE_HOST, ...ENV_HOSTS, ...(LOCAL_HOSTS.includes(SITE_HOST) ? LOCAL_HOSTS : [])]);
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -72,15 +89,41 @@ const PUBLIC_ENTRIES = new Set([
   "admin.html",
   "legal.html",
   "events.html",
+  "admin-security.html",
   "assets",
   "photos",
 ]);
 
 // Pages for signed-in members only (checked on the server before serving).
-const MEMBER_PAGES = new Set(["dashboard", "course", "support", "services", "security", "admin"]);
+const MEMBER_PAGES = new Set(["dashboard", "course", "support", "services", "security", "admin", "admin-security"]);
+const ADMIN_PAGES = new Set(["admin", "admin-security"]);
 
-const ACCESS_COOKIE = "tb_access";
-const REFRESH_COOKIE = "tb_refresh";
+// On HTTPS the "__Host-" prefix makes the browser enforce Secure, Path=/ and no
+// Domain attribute, so the cookies cannot be set or overwritten by any other host.
+const COOKIE_PREFIX = SECURE_COOKIES ? "__Host-" : "";
+const ACCESS_COOKIE = `${COOKIE_PREFIX}tb_access`;
+const REFRESH_COOKIE = `${COOKIE_PREFIX}tb_refresh`;
+const DEVICE_COOKIE = `${COOKIE_PREFIX}tb_device`;
+const DEVICE_MAX_AGE = 400 * 24 * 60 * 60; // browsers cap cookies at 400 days
+
+// While the IP allowlist or country rules block a visitor, only these paths stay
+// reachable, and only when some users are exempt, so an exempt user can log in.
+const LOGIN_FLOW = new Set(["/login.html", "/mfa.html", "/api/login", "/api/logout", "/api/mfa", "/api/mfa/verify", "/favicon.ico"]);
+
+// Content Security Policy: only this site and the CDNs the pages actually use.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: blob: https://images.unsplash.com",
+  "media-src 'self' https://assets.mixkit.co",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
 const REFRESH_MAX_AGE = 7 * 24 * 60 * 60; // 7 days
 const MAX_BODY_BYTES = 64 * 1024; // 64 KB is plenty for auth payloads
 
@@ -131,8 +174,73 @@ function readJsonBody(req, limit = MAX_BODY_BYTES) {
   });
 }
 
+// Number of reverse proxies in front of this server (e.g. ngrok -> Apache = 2).
+// Each proxy appends the address it received the request from to X-Forwarded-For,
+// so the real client is the entry TRUST_PROXY places from the right. Entries further
+// left are client-supplied and ignored. 0 (default) = no proxy, use the socket address.
+const TRUST_PROXY = Math.max(0, Number(process.env.TRUST_PROXY) || 0);
+
 function clientIp(req) {
-  return req.socket.remoteAddress ?? "unknown";
+  if (TRUST_PROXY > 0) {
+    const forwarded = String(req.headers["x-forwarded-for"] ?? "")
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const ip = access.normalizeIp(forwarded[forwarded.length - TRUST_PROXY]);
+    if (ip) return ip;
+  }
+  return access.normalizeIp(req.socket.remoteAddress) ?? "unknown";
+}
+
+// "https" or "http" as the visitor used it. Behind a proxy, the last
+// X-Forwarded-Proto value is the one the nearest trusted proxy saw.
+function requestProto(req) {
+  if (req.socket.encrypted) return "https";
+  if (TRUST_PROXY > 0) {
+    const values = String(req.headers["x-forwarded-proto"] ?? "").split(",").map((v) => v.trim().toLowerCase()).filter(Boolean);
+    if (values.length) return values.at(-1) === "https" ? "https" : "http";
+  }
+  return "http";
+}
+
+function hostnameOf(value) {
+  const host = String(value ?? "").trim().toLowerCase();
+  if (!host || host.length > 255) return "";
+  if (host.startsWith("[")) return host.slice(0, host.indexOf("]") + 1);
+  return host.replace(/:\d+$/, "");
+}
+
+function isAllowedHost(hostname) {
+  return Boolean(hostname) && (BASE_HOSTS.has(hostname) || (access.accessState().policy.allowed_hosts ?? []).includes(hostname));
+}
+
+function isAllowedOrigin(origin) {
+  try {
+    const url = new URL(origin);
+    if (SECURE_COOKIES && url.protocol !== "https:") return false;
+    return isAllowedHost(url.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+function setSecurityHeaders(res, https) {
+  const policy = access.accessState().policy;
+  res.setHeader("content-security-policy", https ? `${CSP}; upgrade-insecure-requests` : CSP);
+  res.setHeader("x-content-type-options", "nosniff");
+  res.setHeader("x-frame-options", "DENY");
+  res.setHeader("referrer-policy", "strict-origin-when-cross-origin");
+  res.setHeader("permissions-policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()");
+  res.setHeader("cross-origin-opener-policy", "same-origin");
+  res.setHeader("x-permitted-cross-domain-policies", "none");
+  if (https && policy.hsts) res.setHeader("strict-transport-security", "max-age=31536000; includeSubDomains");
+}
+
+// Adds a Set-Cookie header without replacing cookies set earlier in the request.
+function appendCookie(res, value) {
+  const current = res.getHeader("set-cookie");
+  const list = current === undefined ? [] : Array.isArray(current) ? current : [String(current)];
+  res.setHeader("set-cookie", [...list.filter((c) => !c.startsWith(value.split("=")[0] + "=")), value]);
 }
 
 function resolveStaticPath(pathname) {
@@ -197,14 +305,13 @@ function cookie(name, value, maxAge) {
 }
 
 function setSessionCookies(res, session) {
-  res.setHeader("set-cookie", [
-    cookie(ACCESS_COOKIE, session.access_token, session.expires_in ?? 3600),
-    cookie(REFRESH_COOKIE, session.refresh_token, REFRESH_MAX_AGE),
-  ]);
+  appendCookie(res, cookie(ACCESS_COOKIE, session.access_token, session.expires_in ?? 3600));
+  appendCookie(res, cookie(REFRESH_COOKIE, session.refresh_token, REFRESH_MAX_AGE));
 }
 
 function clearSessionCookies(res) {
-  res.setHeader("set-cookie", [cookie(ACCESS_COOKIE, "", 0), cookie(REFRESH_COOKIE, "", 0)]);
+  appendCookie(res, cookie(ACCESS_COOKIE, "", 0));
+  appendCookie(res, cookie(REFRESH_COOKIE, "", 0));
 }
 
 // Reads the "aal" (assurance level) claim from a Supabase access token.
@@ -226,9 +333,21 @@ function authInfo(user, accessToken, refreshToken) {
   };
 }
 
-// Returns { user, accessToken, refreshToken, aal, hasMfa } for a signed-in
-// request, refreshing an expired access token when possible; otherwise null.
+// Returns { user, accessToken, refreshToken, aal, hasMfa, sessionId } for a
+// signed-in request, refreshing an expired access token when possible; otherwise
+// null. The result is remembered for the rest of the request.
 async function getAuth(req, res) {
+  if (req.sec && "auth" in req.sec) return req.sec.auth;
+  let auth = await readAuth(req, res);
+  if (auth && req.sec) auth = await enforceSession(req, res, auth);
+  if (req.sec) {
+    req.sec.auth = auth;
+    req.sec.userId = auth?.user.id ?? null;
+  }
+  return auth;
+}
+
+async function readAuth(req, res) {
   if (!isSupabaseConfigured()) return null;
   const jar = parseCookies(req);
   const accessToken = jar[ACCESS_COOKIE];
@@ -246,6 +365,41 @@ async function getAuth(req, res) {
     }
   }
   return null;
+}
+
+// Session rules from the access policy: revoked by an admin, too old, or idle
+// for too long ends the session (Supabase refresh token included).
+async function enforceSession(req, res, auth) {
+  const sec = req.sec;
+  auth.sessionId = access.sessionIdOf(auth.accessToken);
+  if (!access.accessState().enabled) return auth;
+  if (!sec.device || sec.device.user_id !== auth.user.id) {
+    sec.device = (await access.registerDevice(sec.deviceHash, deviceInfo(req, auth.user.id))) ?? sec.device;
+  }
+  const problem = await access.checkSession({
+    sessionId: auth.sessionId,
+    userId: auth.user.id,
+    deviceId: sec.device?.id,
+    ip: sec.ip,
+    country: sec.country,
+    userAgent: req.headers["user-agent"],
+  });
+  if (!problem) return auth;
+  if (problem !== "session_revoked") await access.revokeSession(auth.sessionId, problem);
+  clearSessionCookies(res);
+  await logSecurityEvent({ userId: auth.user.id, event: problem, ip: sec.ip });
+  return null;
+}
+
+function deviceInfo(req, userId = null) {
+  return { userId, ip: req.sec?.ip, country: req.sec?.country, userAgent: req.headers["user-agent"] };
+}
+
+// Approved-device rule for signed-in areas. level: "member" | "admin"
+function deviceProblem(req, level) {
+  const state = access.accessState();
+  if (!state.enabled || !access.deviceRequired(state.policy, level)) return null;
+  return req.sec?.device?.status === "approved" ? null : "device_not_approved";
 }
 
 function normalizeEmail(email) {
@@ -342,8 +496,41 @@ async function handleConfirm(req, res, searchParams) {
   if (error || !data.session) return redirect("/login.html?confirm=invalid");
 
   setSessionCookies(res, data.session);
+  await startSession(req, data.user, data.session, { alert: false });
   await logSecurityEvent({ userId: data.user.id, event: "email_confirmed", ip: clientIp(req) });
   redirect("/dashboard.html");
+}
+
+// Links a new login session to this device and location, and flags (and emails
+// about) sign-ins from a device or country the account has not used before.
+async function startSession(req, user, session, { alert = true } = {}) {
+  if (!access.accessState().enabled || !req.sec) return;
+  const sec = req.sec;
+  sec.userId = user.id;
+  sec.device = (await access.registerDevice(sec.deviceHash, deviceInfo(req, user.id))) ?? sec.device;
+  const policy = access.accessState().policy;
+  const unusual = alert && policy.login_alerts ? await access.unusualLogin({ userId: user.id, deviceId: sec.device?.id, country: sec.country }) : [];
+  await access.recordSession({
+    sessionId: access.sessionIdOf(session.access_token),
+    userId: user.id,
+    deviceId: sec.device?.id,
+    ip: sec.ip,
+    country: sec.country,
+    userAgent: req.headers["user-agent"],
+  });
+  if (!unusual.length) return;
+  const details = `${unusual.join(", ")} · device ${sec.deviceCode}${sec.country ? ` · ${sec.country}` : ""}`;
+  await logSecurityEvent({ userId: user.id, event: "suspicious_login", ip: sec.ip, details });
+  sendLoginAlertEmail({
+    to: user.email,
+    name: user.user_metadata?.full_name,
+    reasons: unusual,
+    ip: sec.ip,
+    country: sec.country,
+    userAgent: req.headers["user-agent"],
+    when: new Date().toUTCString(),
+    securityUrl: `${SITE_URL}/security.html`,
+  }).catch((error) => console.error("[auth] login alert email failed:", error.message));
 }
 
 async function handleLogin(req, res) {
@@ -367,18 +554,42 @@ async function handleLogin(req, res) {
       error: "Too many login attempts. Please wait a few minutes and try again.",
     });
   }
+  // Account lockout: too many failures for this account from any IP address.
+  const accountKey = `account|${email}`;
+  if (failureCount(accountKey) >= ACCOUNT_LOCK_FAILURES) {
+    return sendJson(res, 429, {
+      error: "This account is temporarily locked after too many failed attempts. Please try again in 15 minutes or reset your password.",
+    });
+  }
 
   const { data, error } = await authClient().auth.signInWithPassword({ email, password });
   if (error || !data.session) {
     if (error?.code === "email_not_confirmed") {
       return sendJson(res, 403, { error: "Please confirm your email first — check your inbox for the link we sent." });
     }
+    const failures = addFailure(accountKey, ACCOUNT_LOCK_MS);
     await logSecurityEvent({ event: "login_failed", ip: clientIp(req), details: email });
+    if (failures === ACCOUNT_LOCK_FAILURES) {
+      await logSecurityEvent({ event: "account_locked", ip: clientIp(req), details: email });
+    }
     return sendJson(res, 401, { error: "Invalid email or password." });
   }
 
+  // The visitor reached this page only because exempt users may log in from
+  // restricted networks / countries: everyone else is turned away here.
+  const restricted = req.sec?.restricted;
+  if (restricted && !access.accessState().exempt.has(data.user.id)) {
+    await adminClient().auth.admin.signOut(data.session.access_token, "local").catch(() => {});
+    await logSecurityEvent({ userId: data.user.id, event: "login_blocked", ip: clientIp(req), details: restricted });
+    req.sec.decision = "denied";
+    req.sec.reason = restricted;
+    return sendJson(res, 403, { error: access.DENY_MESSAGES[restricted] ?? "Access denied." });
+  }
+
   clearAttempts(throttleKey);
+  clearFailures(accountKey);
   setSessionCookies(res, data.session);
+  await startSession(req, data.user, data.session);
   await logSecurityEvent({ userId: data.user.id, event: "login", ip: clientIp(req) });
   console.log(`[auth] login: ${email}`);
   const mfaRequired = (data.user.factors ?? []).some((f) => f.status === "verified");
@@ -391,6 +602,7 @@ async function handleLogout(req, res) {
     const { data } = await authClient().auth.getUser(accessToken);
     // Revoke this session's refresh token on the Supabase side as well.
     await adminClient().auth.admin.signOut(accessToken, "local").catch(() => {});
+    if (access.accessState().enabled) await access.revokeSession(access.sessionIdOf(accessToken), "logout").catch(() => {});
     if (data?.user) await logSecurityEvent({ userId: data.user.id, event: "logout", ip: clientIp(req) });
   }
   clearSessionCookies(res);
@@ -512,9 +724,16 @@ async function handleApi(req, res, url) {
   if (found.methodNotAllowed) return sendJson(res, 405, { error: "Method not allowed." });
   if (!isSupabaseConfigured()) return notConfigured(res);
 
+  const auth = await getAuth(req, res);
+  const level = found.route.access === "admin" ? "admin" : auth && found.route.access !== "public" ? "member" : null;
+  const problem = level && deviceProblem(req, level);
+  if (problem) return deny(req, res, problem, 403);
+
   const ctx = {
-    auth: await getAuth(req, res),
+    auth,
     ip: clientIp(req),
+    access: req.sec,
+    siteUrl: SITE_URL,
     query: url.searchParams,
     params: found.params,
     body: async () => {
@@ -550,8 +769,147 @@ const POST_ROUTES = {
   "/api/newsletter": handleNewsletter,
 };
 
+// --- Access gate: runs before every page, file and API route ----------------
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
+// Refuses the request (JSON for the API, a small self-contained page otherwise).
+function deny(req, res, reason, status = 403) {
+  const sec = req.sec ?? {};
+  sec.decision = "denied";
+  sec.reason = reason;
+  const message = access.DENY_MESSAGES[reason] ?? "Access denied.";
+  if (sec.path?.startsWith("/api/")) return sendJson(res, status, { error: message, reason });
+  const showDevice = reason.startsWith("device_");
+  const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Access denied | ThinkBig Lin Cyber</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b1220;color:#e2e8f0;font:15px/1.6 system-ui,sans-serif;padding:16px}
+main{max-width:30rem;background:#111a2e;border:1px solid #22304d;border-radius:16px;padding:32px}h1{color:#fff;font-size:22px;margin:0 0 8px}
+p{color:#cbd5e1;margin:0 0 12px}dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:20px 0 0;font:13px ui-monospace,monospace}
+dt{color:#94a3b8}dd{margin:0;color:#7dd3fc;word-break:break-all}.k{color:#38bdf8;font-weight:700;letter-spacing:2px;font-size:12px}</style></head>
+<body><main><p class="k">THINKBIG LIN CYBER · ${status}</p><h1>Access denied</h1><p>${escapeHtml(message)}</p>
+${showDevice ? "<p>Give the device code below to an administrator so they can approve this device, then reload this page.</p>" : "<p>If you believe this is a mistake, contact the site administrator with the details below.</p>"}
+<dl><dt>Reason</dt><dd>${escapeHtml(reason)}</dd><dt>Your IP</dt><dd>${escapeHtml(sec.ip ?? "unknown")}</dd>
+<dt>Country</dt><dd>${escapeHtml(sec.country ?? "unknown")}</dd><dt>Device code</dt><dd>${escapeHtml(sec.deviceCode ?? "—")}</dd>
+<dt>Time</dt><dd>${new Date().toISOString()}</dd></dl></main></body></html>`;
+  res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+  res.end(req.method === "HEAD" ? undefined : body);
+}
+
+function isStaticAsset(path) {
+  return path.startsWith("/assets/") || path.startsWith("/photos/") || path === "/favicon.ico";
+}
+
+// One access-log row per page / API request (and every denied request).
+// Only the path is stored: never the query string, cookies or request body.
+function logRequest(req, res) {
+  const sec = req.sec;
+  if (!sec || (sec.decision !== "denied" && isStaticAsset(sec.path))) return;
+  access.logAccess({
+    ip: sec.ip,
+    country: sec.country,
+    method: req.method,
+    host: sec.host,
+    path: sec.path,
+    userAgent: req.headers["user-agent"],
+    deviceCode: sec.deviceCode,
+    userId: sec.userId,
+    decision: sec.decision ?? "allowed",
+    reason: sec.reason ?? null,
+    status: res.statusCode,
+  });
+}
+
+// Returns true when the request has been answered (redirected or refused).
+async function gate(req, res) {
+  await access.ready();
+  const state = access.accessState();
+  let path = "/";
+  try {
+    path = new URL(req.url ?? "/", "http://gate.invalid").pathname;
+  } catch {}
+
+  const jar = parseCookies(req);
+  let deviceToken = jar[DEVICE_COOKIE];
+  if (!access.validDeviceToken(deviceToken)) {
+    deviceToken = access.newDeviceToken();
+    appendCookie(res, `${DEVICE_COOKIE}=${deviceToken}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${DEVICE_MAX_AGE}${SECURE_COOKIES ? "; Secure" : ""}`);
+  }
+  const deviceHash = access.hashToken(deviceToken);
+  const proto = requestProto(req);
+  const sec = (req.sec = {
+    ip: clientIp(req),
+    country: TRUST_PROXY > 0 ? access.edgeCountry(req) : null,
+    host: hostnameOf(req.headers.host),
+    proto,
+    path,
+    deviceHash,
+    deviceCode: access.deviceCodeFor(deviceHash),
+    device: null,
+    userId: null,
+  });
+  setSecurityHeaders(res, proto === "https");
+  res.on("finish", () => logRequest(req, res));
+
+  // 1. Only the site's own domain names (no raw IPs or foreign domains).
+  if (!isAllowedHost(sec.host)) {
+    deny(req, res, "host_not_allowed", 421);
+    return true;
+  }
+  // 2. HTTPS only (pages and API alike).
+  if (SECURE_COOKIES && state.policy.force_https && proto !== "https") {
+    sec.decision = "denied";
+    sec.reason = "https_redirect";
+    res.writeHead(308, { location: `https://${sec.host}${req.url ?? "/"}`, "cache-control": "no-store" });
+    res.end();
+    return true;
+  }
+  // 3. State-changing requests must come from this site's own pages.
+  if (!["GET", "HEAD", "OPTIONS"].includes(req.method ?? "GET") && req.headers.origin && !isAllowedOrigin(req.headers.origin)) {
+    deny(req, res, "origin_not_allowed", 403);
+    return true;
+  }
+  if (!state.enabled) return false;
+
+  // 4. IP, country and device rules.
+  sec.device = await access.findDevice(deviceHash);
+  let decision = access.evaluateAccess(state, { ip: sec.ip, country: sec.country, device: sec.device });
+  if (!decision.allow && decision.exemptable && state.exempt.size > 0) {
+    const auth = await getAuth(req, res);
+    if (auth) decision = access.evaluateAccess(state, { ip: sec.ip, country: sec.country, device: sec.device, userId: auth.user.id });
+    if (!decision.allow && (LOGIN_FLOW.has(path) || path.startsWith("/assets/"))) {
+      sec.restricted = decision.reason;
+      decision = { allow: true, reason: "login_flow" };
+    }
+  }
+  if (!decision.allow) {
+    // Record unknown devices so an admin can approve them by their code.
+    if (decision.reason === "device_not_approved" && !sec.device) {
+      sec.device = await access.registerDevice(deviceHash, deviceInfo(req));
+    }
+    deny(req, res, decision.reason, decision.status);
+    return true;
+  }
+  sec.reason = decision.reason;
+  access.touchDevice(sec.device, sec.ip, sec.country);
+  return false;
+}
+
 const server = createServer(async (req, res) => {
-  const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+  try {
+    if (await gate(req, res)) return;
+    await handleRequest(req, res);
+  } catch (error) {
+    console.error("[server]", req.method, req.url, error);
+    if (!res.headersSent) sendJson(res, 500, { error: "Something went wrong. Please try again." });
+    else res.end();
+  }
+});
+
+async function handleRequest(req, res) {
+  const url = new URL(req.url ?? "/", "http://localhost");
 
   if (url.pathname === "/api/threat-search") {
     if (req.method !== "GET") {
@@ -600,6 +958,8 @@ const server = createServer(async (req, res) => {
     };
     if (!auth) return go(`/login.html?next=${next}`);
     if (page !== "mfa" && auth.hasMfa && auth.aal !== "aal2") return go(`/mfa.html?next=${next}`);
+    const problem = page !== "mfa" && deviceProblem(req, ADMIN_PAGES.has(page) ? "admin" : "member");
+    if (problem) return deny(req, res, problem, 403);
   }
 
   if (req.method === "GET" || req.method === "HEAD") {
@@ -609,7 +969,7 @@ const server = createServer(async (req, res) => {
 
   res.writeHead(405, { "content-type": "text/plain; charset=utf-8", allow: "GET, HEAD" });
   res.end("Method not allowed");
-});
+}
 
 // If the port is busy (e.g. another project's dev server), try the next ones.
 // A local SITE_URL follows the port actually used, so email links stay correct.
@@ -621,7 +981,7 @@ server.on("error", (error) => {
     portTries++;
     console.warn(`[setup] Port ${currentPort} is busy, trying ${currentPort + 1}…`);
     currentPort++;
-    server.listen(currentPort);
+    server.listen(currentPort, HOST);
     return;
   }
   console.error(`[setup] Could not start the server: ${error.message}`);
@@ -632,7 +992,7 @@ server.on("listening", () => {
   if (currentPort !== PORT && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(SITE_URL)) {
     SITE_URL = SITE_URL.replace(/:\d+$/, `:${currentPort}`);
   }
-  console.log(`ThinkBig Lin Cyber site running at ${SITE_URL}`);
+  console.log(`ThinkBig Lin Cyber site running at ${SITE_URL} (listening on ${HOST ?? "all interfaces"}:${currentPort})`);
   if (!isSupabaseConfigured()) {
     console.warn("[setup] Supabase keys missing in .env — accounts are disabled until you add them.");
     return;
@@ -646,4 +1006,5 @@ server.on("listening", () => {
     });
 });
 
-server.listen(currentPort);
+access.startAccessControl();
+server.listen(currentPort, HOST);

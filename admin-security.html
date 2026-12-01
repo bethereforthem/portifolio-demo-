@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Access Control | ThinkBig Lin Cyber</title>
+  <meta name="description" content="URL security, HTTPS and access control for ThinkBig Lin Cyber." />
+  <meta name="robots" content="noindex" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = { theme: { extend: {
+      fontFamily: { sans: ['Inter', 'sans-serif'], mono: ['JetBrains Mono', 'monospace'] },
+      colors: { ink: '#0b1220', panel: '#111a2e', line: '#22304d' } } } };
+  </script>
+  <link rel="stylesheet" href="assets/app.css" />
+  <style>
+    .kv { display: grid; grid-template-columns: auto 1fr; gap: .35rem 1rem; font-size: .85rem; }
+    .kv dt { color: #94a3b8; } .kv dd { margin: 0; color: #e2e8f0; word-break: break-all; }
+    .tbl { width: 100%; font-size: .82rem; } .tbl th { text-align: left; font-family: 'JetBrains Mono', monospace; font-size: .7rem; color: #94a3b8; padding: .6rem .75rem; border-bottom: 1px solid #22304d; white-space: nowrap; }
+    .tbl td { padding: .6rem .75rem; border-bottom: 1px solid rgba(34,48,77,.6); vertical-align: top; }
+    .country-box { max-height: 15rem; overflow-y: auto; border: 1px solid #22304d; border-radius: .6rem; padding: .4rem; background: #0b1220; }
+    .country-box label { display: flex; gap: .5rem; align-items: center; padding: .2rem .4rem; border-radius: .4rem; font-size: .82rem; cursor: pointer; }
+    .country-box label:hover { background: #111a2e; }
+    .opt { display: flex; gap: .6rem; align-items: flex-start; font-size: .88rem; color: #cbd5e1; }
+    .opt input { margin-top: .25rem; accent-color: #0ea5e9; }
+    .warn { border: 1px solid rgba(251,191,36,.45); background: rgba(251,191,36,.08); color: #fde68a; border-radius: .75rem; padding: .8rem 1rem; font-size: .88rem; }
+  </style>
+</head>
+<body class="font-sans text-slate-200 antialiased min-h-screen grid-bg">
+  <header id="appHeader"></header>
+
+  <main class="max-w-7xl mx-auto px-5 py-10">
+    <a href="admin.html" class="text-sm text-sky-400 hover:text-sky-300">← Admin panel</a>
+    <h1 class="mt-2 text-3xl font-extrabold text-white">Access control &amp; URL security</h1>
+    <p class="mt-2 text-slate-400 max-w-3xl">Decide exactly which IP addresses, countries, devices and users can reach this site. Rules are enforced on the server for every page, file and API call, and every change is recorded in the audit log.</p>
+    <div id="blocked" class="hidden mt-8 card"></div>
+
+    <div id="panel" class="hidden mt-6">
+      <div id="warnings" class="space-y-3"></div>
+      <nav class="mt-6 flex flex-wrap gap-1" role="tablist" id="tabs">
+        <button class="tab active" data-tab="overview">Overview</button>
+        <button class="tab" data-tab="policy">Policy</button>
+        <button class="tab" data-tab="ips">IP rules</button>
+        <button class="tab" data-tab="devices">Devices &amp; users</button>
+        <button class="tab" data-tab="sessions">Sessions</button>
+        <button class="tab" data-tab="logs">Access log</button>
+        <button class="tab" data-tab="tls">HTTPS / TLS</button>
+        <button class="tab" data-tab="audit">Audit log</button>
+      </nav>
+
+      <!-- Overview -->
+      <section data-pane="overview" class="mt-6 space-y-6">
+        <div id="statCards" class="grid grid-cols-2 lg:grid-cols-4 gap-4"></div>
+        <div class="grid lg:grid-cols-3 gap-6">
+          <div class="card"><h2 class="font-bold text-white">Your connection</h2><dl id="you" class="kv mt-4"></dl></div>
+          <div class="card"><h2 class="font-bold text-white">Active policy</h2><dl id="summary" class="kv mt-4"></dl></div>
+          <div class="card"><h2 class="font-bold text-white">Edge proxy</h2><dl id="edge" class="kv mt-4"></dl></div>
+        </div>
+        <div class="grid lg:grid-cols-3 gap-6">
+          <div class="card"><h2 class="font-bold text-white">Most denied IPs (24 h)</h2><div id="topIps" class="mt-3 space-y-2"></div></div>
+          <div class="card"><h2 class="font-bold text-white">Most denied countries (24 h)</h2><div id="topCountries" class="mt-3 space-y-2"></div></div>
+          <div class="card"><h2 class="font-bold text-white">Denial reasons (24 h)</h2><div id="topReasons" class="mt-3 space-y-2"></div></div>
+        </div>
+      </section>
+
+      <!-- Policy -->
+      <section data-pane="policy" class="hidden mt-6">
+        <form id="policyForm" class="space-y-6" novalidate>
+          <div class="grid lg:grid-cols-2 gap-6">
+            <div class="card space-y-3">
+              <h2 class="font-bold text-white">HTTPS</h2>
+              <label class="opt"><input type="checkbox" name="force_https" /> <span><b>Enforce HTTPS</b> — every HTTP request (pages and API) is redirected to HTTPS.</span></label>
+              <label class="opt"><input type="checkbox" name="hsts" /> <span><b>HSTS</b> — browsers remember to use HTTPS only for one year.</span></label>
+            </div>
+            <div class="card space-y-3">
+              <h2 class="font-bold text-white">IP addresses</h2>
+              <label class="opt"><input type="radio" name="ip_mode" value="open" /> <span><b>Open</b> — everyone except blocked IPs.</span></label>
+              <label class="opt"><input type="radio" name="ip_mode" value="allowlist" /> <span><b>Allowlist only</b> — only IPs / ranges marked “allow” (plus approved devices and exempt users).</span></label>
+              <p class="text-xs text-slate-500">Manage addresses on the <b>IP rules</b> tab.</p>
+            </div>
+          </div>
+
+          <div class="card space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <h2 class="font-bold text-white">Countries</h2>
+              <label class="opt"><input type="checkbox" name="geo_enabled" /> <span><b>Enable country restrictions</b></span></label>
+            </div>
+            <div class="grid lg:grid-cols-2 gap-6">
+              <div class="space-y-3">
+                <label class="opt"><input type="radio" name="geo_mode" value="allow" /> <span><b>Allow only</b> the selected countries (e.g. only Rwanda).</span></label>
+                <label class="opt"><input type="radio" name="geo_mode" value="block" /> <span><b>Block</b> the selected countries, allow the rest.</span></label>
+                <div>
+                  <span class="label">When the country is unknown</span>
+                  <select name="unknown_country" class="input"><option value="allow">Allow</option><option value="deny">Deny (strict)</option></select>
+                </div>
+                <p class="text-xs text-slate-500">Allowed IPs, approved devices and exempt users are not affected by country rules. The country comes from the ngrok edge (signed with EDGE_SECRET), never from the browser.</p>
+                <div id="countryChips" class="flex flex-wrap gap-1.5"></div>
+              </div>
+              <div>
+                <label class="label" for="countrySearch">Select countries</label>
+                <input id="countrySearch" class="input mb-2" placeholder="Search, e.g. Rwanda or RW" autocomplete="off" />
+                <div id="countryList" class="country-box"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid lg:grid-cols-2 gap-6">
+            <div class="card space-y-3">
+              <h2 class="font-bold text-white">Approved devices</h2>
+              <p class="text-xs text-slate-500">Each browser gets a private device key (an HttpOnly cookie). Turning this on approves the device you are using now.</p>
+              <label class="opt"><input type="radio" name="device_mode" value="off" /> <span><b>Off</b> — devices are recorded but not required.</span></label>
+              <label class="opt"><input type="radio" name="device_mode" value="admins" /> <span><b>Admins</b> — the admin area needs an approved device.</span></label>
+              <label class="opt"><input type="radio" name="device_mode" value="members" /> <span><b>Members</b> — every signed-in area needs an approved device.</span></label>
+              <label class="opt"><input type="radio" name="device_mode" value="all" /> <span><b>Everyone</b> — the whole site is only reachable from approved devices.</span></label>
+            </div>
+            <div class="card space-y-4">
+              <h2 class="font-bold text-white">Sessions &amp; sign-in</h2>
+              <div class="grid sm:grid-cols-2 gap-3">
+                <div><label class="label" for="maxHours">Max session length (hours)</label><input id="maxHours" name="session_max_hours" type="number" min="1" max="720" class="input" /></div>
+                <div><label class="label" for="idleMin">Idle timeout (minutes, 0 = off)</label><input id="idleMin" name="session_idle_minutes" type="number" min="0" max="10080" class="input" /></div>
+              </div>
+              <label class="opt"><input type="checkbox" name="login_alerts" /> <span><b>Suspicious sign-in alerts</b> — flag and email sign-ins from a new device or country.</span></label>
+              <p class="text-xs text-slate-500">Also always on: MFA for admins, per-IP and per-account login lockout (10 failures → 15 min).</p>
+            </div>
+          </div>
+
+          <div class="card space-y-3">
+            <h2 class="font-bold text-white">Domains</h2>
+            <p class="text-sm text-slate-400">Requests for any other host name (a raw IP address, another domain pointed at this server, or a forged Host header) are refused. Always allowed: <span id="baseHosts" class="font-mono text-sky-300"></span></p>
+            <label class="label" for="hosts">Extra allowed domains (one per line)</label>
+            <textarea id="hosts" name="allowed_hosts" class="input font-mono !min-h-[5rem]" placeholder="portal.example.com"></textarea>
+          </div>
+
+          <div class="flex justify-end"><button class="btn btn-primary" type="submit">Save policy</button></div>
+        </form>
+      </section>
+
+      <!-- IP rules -->
+      <section data-pane="ips" class="hidden mt-6 space-y-6">
+        <div class="card">
+          <h2 class="font-bold text-white">Add an IP rule</h2>
+          <p class="text-sm text-slate-400 mt-1">Single addresses or CIDR ranges, IPv4 or IPv6 — e.g. <span class="font-mono">192.168.1.100</span>, <span class="font-mono">192.168.1.0/24</span>, <span class="font-mono">2001:db8::/32</span>. The most specific rule wins, so you can block a range but allow one address inside it.</p>
+          <form id="ipForm" class="mt-4 grid md:grid-cols-6 gap-3" novalidate>
+            <input name="cidr" class="input md:col-span-2 font-mono" placeholder="102.45.67.89 or 192.168.1.0/24" required />
+            <select name="action" class="input"><option value="block">Block</option><option value="allow">Allow</option></select>
+            <select name="minutes" class="input">
+              <option value="0">Permanent</option><option value="15">15 minutes</option><option value="60">1 hour</option>
+              <option value="1440">24 hours</option><option value="10080">7 days</option><option value="43200">30 days</option>
+            </select>
+            <input name="note" class="input" placeholder="Note (optional)" maxlength="200" />
+            <button class="btn btn-primary" type="submit">Add rule</button>
+          </form>
+        </div>
+        <div class="card p-0 overflow-x-auto">
+          <table class="tbl"><thead><tr><th>ADDRESS / RANGE</th><th>ACTION</th><th>EXPIRES</th><th>NOTE</th><th>ADDED</th><th></th></tr></thead><tbody id="ipRules"></tbody></table>
+        </div>
+      </section>
+
+      <!-- Devices & users -->
+      <section data-pane="devices" class="hidden mt-6 space-y-6">
+        <div class="grid lg:grid-cols-2 gap-6">
+          <div class="card">
+            <h2 class="font-bold text-white">Approve a device by code</h2>
+            <p class="text-sm text-slate-400 mt-1">A blocked visitor sees an 8-character device code on the “Access denied” page.</p>
+            <form id="codeForm" class="mt-4 grid sm:grid-cols-3 gap-3" novalidate>
+              <input name="code" class="input font-mono uppercase" placeholder="3FA9-0C1D" required />
+              <input name="label" class="input" placeholder="Label, e.g. Office laptop" maxlength="80" />
+              <button class="btn btn-green" type="submit">Approve</button>
+            </form>
+          </div>
+          <div class="card">
+            <h2 class="font-bold text-white">Authorized (exempt) users</h2>
+            <p class="text-sm text-slate-400 mt-1">These accounts may sign in despite the IP allowlist and country rules (e.g. staff travelling). Explicit IP blocks still apply.</p>
+            <form id="exemptForm" class="mt-4 grid sm:grid-cols-3 gap-3" novalidate>
+              <input name="email" type="email" class="input" placeholder="user@example.com" required />
+              <input name="note" class="input" placeholder="Reason" maxlength="200" />
+              <button class="btn btn-primary" type="submit">Exempt user</button>
+            </form>
+            <div id="exemptList" class="mt-4 space-y-2"></div>
+          </div>
+        </div>
+        <div class="card p-0 overflow-x-auto">
+          <h2 class="font-bold text-white p-6 pb-2">Devices</h2>
+          <table class="tbl"><thead><tr><th>CODE</th><th>STATUS</th><th>OWNER</th><th>LAST SEEN</th><th>BROWSER</th><th>ACTIONS</th></tr></thead><tbody id="devices"></tbody></table>
+        </div>
+      </section>
+
+      <!-- Sessions -->
+      <section data-pane="sessions" class="hidden mt-6">
+        <div class="card p-0 overflow-x-auto">
+          <div class="flex items-center justify-between p-6 pb-2"><h2 class="font-bold text-white">Active sessions</h2><button class="btn btn-ghost btn-sm" data-reload="sessions">Refresh</button></div>
+          <table class="tbl"><thead><tr><th>USER</th><th>STARTED</th><th>LAST ACTIVE</th><th>MFA</th><th>IP / COUNTRY</th><th>DEVICE</th><th>ACTIONS</th></tr></thead><tbody id="sessions"></tbody></table>
+        </div>
+      </section>
+
+      <!-- Access log -->
+      <section data-pane="logs" class="hidden mt-6">
+        <div class="card p-0 overflow-x-auto">
+          <form id="logFilter" class="flex flex-wrap items-end gap-3 p-6 pb-2" novalidate>
+            <h2 class="font-bold text-white mr-auto">Connection attempts</h2>
+            <select name="decision" class="input !w-auto"><option value="">All</option><option value="denied" selected>Denied only</option><option value="allowed">Allowed only</option></select>
+            <input name="ip" class="input !w-44 font-mono" placeholder="Filter by IP" />
+            <input name="country" class="input !w-28 font-mono uppercase" placeholder="Country" maxlength="2" />
+            <button class="btn btn-ghost btn-sm" type="submit">Apply</button>
+          </form>
+          <table class="tbl"><thead><tr><th>TIME</th><th>DECISION</th><th>IP / COUNTRY</th><th>REQUEST</th><th>DEVICE / USER</th><th>BROWSER</th><th></th></tr></thead><tbody id="logs"></tbody></table>
+        </div>
+      </section>
+
+      <!-- TLS -->
+      <section data-pane="tls" class="hidden mt-6 space-y-6">
+        <div class="card">
+          <div class="flex items-center justify-between gap-3"><h2 class="font-bold text-white">Certificate &amp; protocol check</h2><button class="btn btn-ghost btn-sm" data-reload="tls">Check now</button></div>
+          <p class="text-sm text-slate-400 mt-1">The server connects to its own public address the way a browser does.</p>
+          <div id="tls" class="mt-4"></div>
+        </div>
+      </section>
+
+      <!-- Audit -->
+      <section data-pane="audit" class="hidden mt-6">
+        <div class="card p-0 overflow-x-auto">
+          <div class="flex items-center justify-between p-6 pb-2"><h2 class="font-bold text-white">Security audit log</h2><button class="btn btn-ghost btn-sm" data-reload="audit">Refresh</button></div>
+          <table class="tbl"><thead><tr><th>TIME</th><th>EVENT</th><th>USER</th><th>IP</th><th>DETAILS</th></tr></thead><tbody id="audit"></tbody></table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer id="appFooter"></footer>
+  <script src="assets/app.js"></script>
+  <script>
+    const { api, esc, fmtDateTime, toast, busy } = TB;
+    const $ = (id) => document.getElementById(id);
+    const post = (url, body) => api(url, { method: 'POST', body });
+    const del = (url) => api(url, { method: 'DELETE' });
+    let data = null;
+    let selectedCountries = new Set();
+
+    const CODES = 'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW'.split(' ');
+    let regionNames = null;
+    try { regionNames = new Intl.DisplayNames(['en'], { type: 'region' }); } catch {}
+    const cname = (c) => { if (!c) return 'Unknown'; try { return regionNames?.of(c) || c; } catch { return c; } };
+    const COUNTRIES = CODES.map((c) => ({ code: c, name: cname(c) })).sort((a, b) => a.name.localeCompare(b.name));
+    const flag = (c) => c && /^[A-Z]{2}$/.test(c) ? String.fromCodePoint(...[...c].map((ch) => 127397 + ch.charCodeAt(0))) : '🌐';
+
+    const pill = (text, kind = 'slate') => `<span class="chip chip-${kind}">${esc(text)}</span>`;
+    const statusKind = { approved: 'green', revoked: 'red', registered: 'slate', allow: 'green', block: 'red', allowed: 'green', denied: 'red' };
+    const browser = (ua) => {
+      if (!ua) return '—';
+      const b = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : /curl\//.test(ua) ? 'curl' : 'Other';
+      const os = /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Mac OS X/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : '';
+      return os ? `${b} · ${os}` : b;
+    };
+    const empty = (cols, text) => `<tr><td colspan="${cols}" class="empty">${esc(text)}</td></tr>`;
+    const bar = (items, fmt) => {
+      if (!items?.length) return '<p class="empty !py-4">Nothing denied.</p>';
+      const max = Math.max(...items.map((i) => i.count));
+      return items.map((i) => `<div><div class="flex justify-between text-sm"><span class="text-slate-200 truncate">${fmt(i.value)}</span><span class="font-mono text-slate-400">${i.count}</span></div>
+        <div class="progress mt-1"><span style="width:${Math.max(4, (i.count / max) * 100)}%;background:#f43f5e"></span></div></div>`).join('');
+    };
+
+    // ----- tabs -----
+    const loaders = { sessions: loadSessions, logs: loadLogs, tls: loadTls, audit: loadAudit };
+    function showTab(name) {
+      document.querySelectorAll('#tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
+      document.querySelectorAll('[data-pane]').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== name));
+      loaders[name]?.();
+      try { sessionStorage.setItem('secTab', name); } catch {}
+    }
+    $('tabs').addEventListener('click', (e) => { const t = e.target.closest('.tab'); if (t) showTab(t.dataset.tab); });
+
+    // ----- overview + policy -----
+    async function load() {
+      try { data = await api('/api/admin/security/overview'); }
+      catch (e) {
+        $('panel').classList.add('hidden');
+        $('blocked').classList.remove('hidden');
+        $('blocked').innerHTML = `<p class="text-amber-300 font-semibold">${esc(e.message)}</p><a href="security.html" class="btn btn-primary btn-sm mt-4">Go to Security &amp; profile</a>`;
+        return false;
+      }
+      $('panel').classList.remove('hidden');
+      const p = data.policy, e = data.edge, you = data.you;
+      const warns = [];
+      if (!data.enabled) warns.push(data.warning || 'Access control is not set up.');
+      else if (data.warning) warns.push(data.warning);
+      if (e.trustProxy > 0 && !e.secretConfigured) warns.push('EDGE_SECRET is not set, so visitor countries cannot be verified. Country rules will treat every visitor as “unknown”.');
+      if (p.geo_enabled && !e.geoSeenAt) warns.push('Country restrictions are on, but no verified country header has reached the server yet. Check the ngrok traffic policy.');
+      if (!e.https) warns.push('SITE_URL is not HTTPS, so HTTPS enforcement, HSTS and Secure cookies are inactive (normal for local development).');
+      $('warnings').innerHTML = warns.map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('');
+
+      const s = data.stats || { allowed24: 0, denied24: 0 };
+      $('statCards').innerHTML = [
+        ['ALLOWED (24 H)', s.allowed24, 'text-emerald-300'],
+        ['DENIED (24 H)', s.denied24, 'text-rose-300'],
+        ['IP RULES', (data.rules || []).filter((r) => r.active).length, 'text-white'],
+        ['APPROVED DEVICES', (data.devices || []).filter((d) => d.status === 'approved').length, 'text-white'],
+      ].map(([k, v, c]) => `<div class="card"><p class="text-xs font-mono text-sky-400 font-semibold">${k}</p><p class="mt-1 text-3xl font-extrabold ${c}">${esc(v)}</p></div>`).join('');
+
+      $('you').innerHTML = `<dt>IP address</dt><dd class="font-mono">${esc(you.ip)}</dd>
+        <dt>Country</dt><dd>${flag(you.country)} ${esc(cname(you.country))}</dd>
+        <dt>Device code</dt><dd class="font-mono">${esc(you.deviceCode)}</dd>
+        <dt>Device status</dt><dd>${pill(you.deviceStatus, statusKind[you.deviceStatus])}</dd>`;
+      $('summary').innerHTML = `<dt>HTTPS</dt><dd>${p.force_https ? pill('enforced', 'green') : pill('optional', 'amber')} ${p.hsts ? pill('HSTS', 'green') : ''}</dd>
+        <dt>IP mode</dt><dd>${p.ip_mode === 'allowlist' ? pill('allowlist only', 'amber') : pill('open', 'slate')}</dd>
+        <dt>Countries</dt><dd>${p.geo_enabled ? `${pill(p.geo_mode === 'allow' ? 'allow only' : 'block', 'amber')} ${esc(p.countries.join(', ') || '—')}` : pill('off', 'slate')}</dd>
+        <dt>Devices</dt><dd>${p.device_mode === 'off' ? pill('off', 'slate') : pill(p.device_mode, 'amber')}</dd>
+        <dt>Sessions</dt><dd>${esc(p.session_max_hours)} h max${p.session_idle_minutes ? `, ${esc(p.session_idle_minutes)} min idle` : ''}</dd>`;
+      $('edge').innerHTML = `<dt>Public URL</dt><dd class="font-mono">${esc(e.siteHost)}</dd>
+        <dt>Trusted proxies</dt><dd>${esc(e.trustProxy)}</dd>
+        <dt>Geo secret</dt><dd>${e.secretConfigured ? pill('configured', 'green') : pill('missing', 'red')}</dd>
+        <dt>Last verified geo</dt><dd>${e.geoSeenAt ? esc(fmtDateTime(e.geoSeenAt)) : pill('never', 'amber')}</dd>`;
+      $('topIps').innerHTML = bar(s.topIps, (v) => `<span class="font-mono">${esc(v)}</span>`);
+      $('topCountries').innerHTML = bar(s.topCountries, (v) => `${flag(v)} ${esc(cname(v === 'unknown' ? '' : v))}`);
+      $('topReasons').innerHTML = bar(s.topReasons, (v) => esc(String(v).replace(/_/g, ' ')));
+
+      fillPolicy(p, e);
+      renderRules();
+      renderDevices();
+      return true;
+    }
+
+    function fillPolicy(p, e) {
+      const f = $('policyForm');
+      for (const name of ['force_https', 'hsts', 'geo_enabled', 'login_alerts']) f.elements[name].checked = Boolean(p[name]);
+      for (const name of ['ip_mode', 'geo_mode', 'device_mode']) f.querySelectorAll(`[name="${name}"]`).forEach((r) => { r.checked = r.value === p[name]; });
+      f.elements.unknown_country.value = p.unknown_country;
+      f.elements.session_max_hours.value = p.session_max_hours;
+      f.elements.session_idle_minutes.value = p.session_idle_minutes;
+      f.elements.allowed_hosts.value = (p.allowed_hosts || []).join('\n');
+      $('baseHosts').textContent = [e.siteHost, ...(e.envHosts || [])].join(', ');
+      selectedCountries = new Set(p.countries || []);
+      renderCountries();
+    }
+
+    function renderCountries() {
+      const q = $('countrySearch').value.trim().toLowerCase();
+      $('countryList').innerHTML = COUNTRIES.filter((c) => !q || c.name.toLowerCase().includes(q) || c.code.toLowerCase() === q)
+        .map((c) => `<label><input type="checkbox" value="${c.code}" ${selectedCountries.has(c.code) ? 'checked' : ''} data-country /> ${flag(c.code)} ${esc(c.name)} <span class="ml-auto font-mono text-xs text-slate-500">${c.code}</span></label>`).join('');
+      $('countryChips').innerHTML = selectedCountries.size
+        ? [...selectedCountries].sort().map((c) => `<button type="button" class="chip chip-sky" data-uncountry="${c}" title="Remove">${flag(c)} ${esc(cname(c))} ✕</button>`).join('')
+        : '<span class="text-xs text-slate-500">No countries selected.</span>';
+    }
+    $('countrySearch').addEventListener('input', renderCountries);
+    $('countryList').addEventListener('change', (e) => {
+      if (!e.target.dataset || !('country' in e.target.dataset)) return;
+      e.target.checked ? selectedCountries.add(e.target.value) : selectedCountries.delete(e.target.value);
+      renderCountries();
+    });
+    $('countryChips').addEventListener('click', (e) => { const b = e.target.closest('[data-uncountry]'); if (b) { selectedCountries.delete(b.dataset.uncountry); renderCountries(); } });
+
+    $('policyForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const radio = (name) => f.querySelector(`[name="${name}"]:checked`)?.value;
+      const body = {
+        force_https: f.elements.force_https.checked,
+        hsts: f.elements.hsts.checked,
+        ip_mode: radio('ip_mode'),
+        geo_enabled: f.elements.geo_enabled.checked,
+        geo_mode: radio('geo_mode'),
+        countries: [...selectedCountries],
+        unknown_country: f.elements.unknown_country.value,
+        device_mode: radio('device_mode'),
+        allowed_hosts: f.elements.allowed_hosts.value.split(/[\s,]+/).filter(Boolean),
+        session_max_hours: Number(f.elements.session_max_hours.value),
+        session_idle_minutes: Number(f.elements.session_idle_minutes.value),
+        login_alerts: f.elements.login_alerts.checked,
+      };
+      busy(f.querySelector('[type=submit]'), async () => { await post('/api/admin/security/policy', body); toast('Policy saved and in force.'); await load(); });
+    });
+
+    // ----- IP rules -----
+    function renderRules() {
+      const rules = data.rules || [];
+      $('ipRules').innerHTML = rules.length ? rules.map((r) => `<tr class="${r.active ? '' : 'opacity-50'}">
+        <td class="font-mono text-white">${esc(r.cidr)}</td>
+        <td>${pill(r.action, statusKind[r.action])}</td>
+        <td>${r.expiresAt ? (r.active ? esc(fmtDateTime(r.expiresAt)) : pill('expired', 'slate')) : pill('permanent', 'slate')}</td>
+        <td class="text-slate-400">${esc(r.note || '')}</td>
+        <td class="text-slate-500">${esc(fmtDateTime(r.createdAt))}</td>
+        <td><button class="btn btn-danger btn-sm" data-del-rule="${esc(r.id)}">Remove</button></td></tr>`).join('') : empty(6, 'No IP rules yet.');
+    }
+    $('ipForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = e.target;
+      busy(f.querySelector('[type=submit]'), async () => {
+        const r = await post('/api/admin/security/ip-rules', { cidr: f.elements.cidr.value, action: f.elements.action.value, minutes: Number(f.elements.minutes.value), note: f.elements.note.value });
+        toast(`Rule saved for ${r.cidr}.`); f.reset(); await load();
+      });
+    });
+
+    // ----- devices & exempt users -----
+    function renderDevices() {
+      const devices = data.devices || [];
+      $('devices').innerHTML = devices.length ? devices.map((d) => `<tr>
+        <td><span class="font-mono text-white">${esc(d.code)}</span>${d.current ? ' ' + pill('this device', 'sky') : ''}<div class="text-xs text-slate-400 mt-1">${esc(d.label || '')}</div></td>
+        <td>${pill(d.status, statusKind[d.status])}</td>
+        <td>${d.owner ? `${esc(d.owner.name || '')}<div class="text-xs text-slate-500">${esc(d.owner.email || '')}</div>` : '<span class="text-slate-500">anonymous</span>'}</td>
+        <td>${esc(fmtDateTime(d.last_seen_at))}<div class="text-xs text-slate-500 font-mono">${esc(d.last_ip || '')} ${flag(d.last_country)}</div></td>
+        <td class="text-slate-400">${esc(browser(d.user_agent))}</td>
+        <td class="whitespace-nowrap">
+          ${d.status !== 'approved' ? `<button class="btn btn-green btn-sm" data-device="${esc(d.id)}" data-status="approved">Approve</button>` : ''}
+          ${d.status !== 'revoked' && !d.current ? `<button class="btn btn-danger btn-sm" data-device="${esc(d.id)}" data-status="revoked">Revoke</button>` : ''}
+          ${d.status === 'revoked' ? `<button class="btn btn-ghost btn-sm" data-device="${esc(d.id)}" data-status="registered">Restore</button>` : ''}
+          <button class="btn btn-ghost btn-sm" data-label="${esc(d.id)}" data-current-label="${esc(d.label || '')}">Label</button>
+          ${!d.current ? `<button class="btn btn-ghost btn-sm" data-del-device="${esc(d.id)}">Delete</button>` : ''}
+        </td></tr>`).join('') : empty(6, 'No devices recorded yet.');
+
+      const exempt = data.exempt || [];
+      $('exemptList').innerHTML = exempt.length ? exempt.map((x) => `<div class="card-ink flex items-center justify-between gap-3">
+        <div><p class="text-sm text-white">${esc(x.name || x.email || x.userId)}</p><p class="text-xs text-slate-500">${esc(x.email || '')}${x.note ? ' · ' + esc(x.note) : ''}</p></div>
+        <button class="btn btn-danger btn-sm" data-del-exempt="${esc(x.userId)}">Remove</button></div>`).join('') : '<p class="empty !py-4">No exempt users.</p>';
+    }
+    $('codeForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = e.target;
+      busy(f.querySelector('[type=submit]'), async () => { const r = await post('/api/admin/security/devices-approve', { code: f.elements.code.value, label: f.elements.label.value }); toast(`Device ${r.code} approved.`); f.reset(); await load(); });
+    });
+    $('exemptForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = e.target;
+      busy(f.querySelector('[type=submit]'), async () => { await post('/api/admin/security/exempt', { email: f.elements.email.value, note: f.elements.note.value }); toast('User exempted.'); f.reset(); await load(); });
+    });
+
+    // ----- sessions -----
+    async function loadSessions() {
+      $('sessions').innerHTML = empty(7, 'Loading…');
+      try {
+        const { sessions } = await api('/api/admin/security/sessions');
+        $('sessions').innerHTML = sessions.length ? sessions.map((s) => `<tr>
+          <td class="text-white">${esc(s.email || s.userId)}${s.current ? ' ' + pill('you', 'sky') : ''}</td>
+          <td>${esc(fmtDateTime(s.createdAt))}</td>
+          <td>${esc(fmtDateTime(s.lastActive))}</td>
+          <td>${s.aal === 'aal2' ? pill('MFA', 'green') : pill('password', 'slate')}</td>
+          <td class="font-mono text-xs">${esc(s.ip || '—')} ${flag(s.country)}</td>
+          <td>${s.device ? `<span class="font-mono">${esc(s.device.code)}</span> ${pill(s.device.status, statusKind[s.device.status])}` : '—'}<div class="text-xs text-slate-500">${esc(browser(s.userAgent))}</div></td>
+          <td class="whitespace-nowrap">${s.current ? '' : `<button class="btn btn-danger btn-sm" data-revoke-session="${esc(s.id)}">Revoke</button>
+            <button class="btn btn-ghost btn-sm" data-revoke-user="${esc(s.userId)}">End all for user</button>`}</td></tr>`).join('') : empty(7, 'No active sessions.');
+      } catch (e) { $('sessions').innerHTML = empty(7, e.message); }
+    }
+
+    // ----- access log -----
+    async function loadLogs() {
+      const f = $('logFilter');
+      const q = new URLSearchParams({ limit: '300' });
+      if (f.elements.decision.value) q.set('decision', f.elements.decision.value);
+      if (f.elements.ip.value.trim()) q.set('ip', f.elements.ip.value.trim());
+      if (f.elements.country.value.trim()) q.set('country', f.elements.country.value.trim());
+      $('logs').innerHTML = empty(7, 'Loading…');
+      try {
+        const { logs } = await api('/api/admin/security/access-logs?' + q);
+        $('logs').innerHTML = logs.length ? logs.map((l) => `<tr>
+          <td class="whitespace-nowrap">${esc(fmtDateTime(l.created_at))}</td>
+          <td>${pill(l.decision, statusKind[l.decision])}<div class="text-xs text-slate-500 mt-1">${esc((l.reason || '').replace(/_/g, ' '))}</div></td>
+          <td class="font-mono text-xs whitespace-nowrap">${esc(l.ip || '—')}<div>${flag(l.country)} ${esc(l.country || '')}</div></td>
+          <td class="font-mono text-xs break-all"><span class="text-slate-400">${esc(l.method)} ${esc(l.status ?? '')}</span><br>${esc(l.host)}${esc(l.path)}</td>
+          <td class="text-xs"><span class="font-mono">${esc(l.device_code || '')}</span><div class="text-slate-500">${esc(l.user || '')}</div></td>
+          <td class="text-xs text-slate-400">${esc(browser(l.user_agent))}</td>
+          <td>${l.ip ? `<button class="btn btn-danger btn-sm" data-block-ip="${esc(l.ip)}">Block IP</button>` : ''}</td></tr>`).join('') : empty(7, 'No matching attempts.');
+      } catch (e) { $('logs').innerHTML = empty(7, e.message); }
+    }
+    $('logFilter').addEventListener('submit', (e) => { e.preventDefault(); loadLogs(); });
+
+    // ----- TLS -----
+    async function loadTls(refresh = false) {
+      $('tls').innerHTML = '<p class="empty">Checking…</p>';
+      try {
+        const t = await api('/api/admin/security/tls' + (refresh ? '?refresh=1' : ''));
+        if (!t.applicable) { $('tls').innerHTML = `<p class="text-slate-400">SITE_URL (${esc(t.host)}) is not HTTPS — nothing to check locally.</p>`; return; }
+        const c = t.certificate;
+        const days = t.daysLeft;
+        const dayKind = days === null ? 'red' : days < 14 ? 'red' : days < 30 ? 'amber' : 'green';
+        $('tls').innerHTML = `<div class="grid lg:grid-cols-2 gap-6">
+          <dl class="kv">
+            <dt>Status</dt><dd>${t.valid ? pill('valid & trusted', 'green') : pill(c.authError || c.error || 'invalid', 'red')}</dd>
+            <dt>Host</dt><dd class="font-mono">${esc(t.host)}</dd>
+            <dt>Subject</dt><dd class="font-mono">${esc(c.subject || '—')}</dd>
+            <dt>Issuer</dt><dd>${esc(c.issuer || '—')}</dd>
+            <dt>Valid from</dt><dd>${esc(fmtDateTime(c.validFrom))}</dd>
+            <dt>Expires</dt><dd>${esc(fmtDateTime(c.validTo))} ${days !== null ? pill(days + ' days left', dayKind) : ''}</dd>
+            <dt>Negotiated</dt><dd class="font-mono">${esc(c.protocol || '—')} · ${esc(c.cipher || '—')}</dd>
+            <dt>Checked</dt><dd>${esc(fmtDateTime(t.checkedAt))}</dd>
+          </dl>
+          <div><p class="label">Protocols accepted by the edge</p><div class="space-y-2 mt-2">${Object.entries(t.protocols).map(([name, ok]) => {
+            const legacy = name.includes('legacy');
+            const good = legacy ? !ok : ok;
+            return `<div class="card-ink flex justify-between items-center"><span>${esc(name)}</span>${pill(ok ? 'accepted' : 'refused', good ? 'green' : 'red')}</div>`;
+          }).join('')}</div>
+          <p class="text-xs text-slate-500 mt-3">Certificates for the ngrok domain are issued and renewed automatically by ngrok. With your own domain, use the Apache + certbot setup in SECURITY.md.</p></div></div>`;
+      } catch (e) { $('tls').innerHTML = `<p class="text-rose-300">${esc(e.message)}</p>`; }
+    }
+
+    // ----- audit -----
+    async function loadAudit() {
+      $('audit').innerHTML = empty(5, 'Loading…');
+      try {
+        const { events } = await api('/api/admin/security/audit');
+        const hot = /failed|locked|blocked|suspicious|revoked|removed|denied/;
+        $('audit').innerHTML = events.length ? events.map((ev) => `<tr>
+          <td class="whitespace-nowrap">${esc(fmtDateTime(ev.created_at))}</td>
+          <td>${pill(ev.event.replace(/_/g, ' '), hot.test(ev.event) ? 'red' : 'slate')}</td>
+          <td>${esc(ev.user || '—')}</td>
+          <td class="font-mono text-xs">${esc(ev.ip_address || '')}</td>
+          <td class="text-xs text-slate-400 break-all">${esc(ev.details || '')}</td></tr>`).join('') : empty(5, 'No events yet.');
+      } catch (e) { $('audit').innerHTML = empty(5, e.message); }
+    }
+
+    // ----- buttons -----
+    document.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b || !$('panel').contains(b)) return;
+      const run = (fn, msg, after = load) => busy(b, async () => { await fn(); toast(msg); await after(); });
+      const d = b.dataset;
+      if (d.reload === 'tls') loadTls(true);
+      else if (d.reload) loaders[d.reload]();
+      else if (d.delRule) run(() => del(`/api/admin/security/ip-rules/${d.delRule}`), 'Rule removed.');
+      else if (d.device) run(() => post(`/api/admin/security/devices/${d.device}`, { status: d.status }), `Device ${d.status}.`);
+      else if (d.label) { const label = prompt('Device label', d.currentLabel || ''); if (label !== null) run(() => post(`/api/admin/security/devices/${d.label}`, { label }), 'Label saved.'); }
+      else if (d.delDevice) { if (confirm('Delete this device record?')) run(() => del(`/api/admin/security/devices/${d.delDevice}`), 'Device deleted.'); }
+      else if (d.delExempt) run(() => del(`/api/admin/security/exempt/${d.delExempt}`), 'Exemption removed.');
+      else if (d.revokeSession) run(() => post(`/api/admin/security/sessions/${d.revokeSession}/revoke`, {}), 'Session revoked.', loadSessions);
+      else if (d.revokeUser) { if (confirm('End every session of this user?')) run(() => post(`/api/admin/security/users/${d.revokeUser}/revoke-sessions`, {}), 'All sessions ended.', loadSessions); }
+      else if (d.blockIp) { if (confirm(`Block ${d.blockIp} permanently?`)) run(() => post('/api/admin/security/ip-rules', { cidr: d.blockIp, action: 'block', minutes: 0, note: 'Blocked from access log' }), 'IP blocked.', async () => { await load(); await loadLogs(); }); }
+    });
+
+    TB.memberNav('admin').then(async (user) => {
+      if (user.role !== 'admin') { location.replace('dashboard.html'); return; }
+      if (await load()) {
+        let tab = 'overview';
+        try { tab = sessionStorage.getItem('secTab') || tab; } catch {}
+        showTab(document.querySelector(`#tabs [data-tab="${tab}"]`) ? tab : 'overview');
+      }
+    }).catch(() => {});
+  </script>
+</body>
+</html>

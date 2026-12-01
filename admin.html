@@ -19,8 +19,13 @@
   <header id="appHeader"></header>
 
   <main class="max-w-7xl mx-auto px-5 py-10">
-    <h1 class="text-3xl font-extrabold text-white">Admin panel</h1>
-    <p class="mt-2 text-slate-400">Every action here is recorded in the security log.</p>
+    <div class="flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <h1 class="text-3xl font-extrabold text-white">Admin panel</h1>
+        <p class="mt-2 text-slate-400">Every action here is recorded in the security log.</p>
+      </div>
+      <a href="admin-security.html" class="btn btn-primary">Access control &amp; URL security →</a>
+    </div>
     <div id="blocked" class="hidden mt-8 card"></div>
 
     <div id="panel" class="hidden mt-8 space-y-8">
