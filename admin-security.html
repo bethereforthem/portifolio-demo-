@@ -462,7 +462,8 @@
       $('you').innerHTML = `<dt>IP address</dt><dd class="font-mono">${esc(you.ip)}</dd>
         <dt>Country</dt><dd>${flag(you.country)} ${esc(cname(you.country))}</dd>
         <dt>Device code</dt><dd class="font-mono">${esc(you.deviceCode)}</dd>
-        <dt>Device status</dt><dd>${pill(you.deviceStatus, statusKind[you.deviceStatus])}</dd>`;
+        <dt>Device status</dt><dd>${pill(you.deviceStatus, statusKind[you.deviceStatus])}</dd>
+        <dt>Admin access</dt><dd>${you.adminBypass ? pill('always allowed', 'green') + ' <span class="text-xs text-slate-500">admins with MFA pass country and allowlist rules from any device; IP blocks still apply</span>' : pill('rules apply', 'amber')}</dd>`;
       $('summary').innerHTML = `<dt>HTTPS</dt><dd>${p.force_https ? pill('enforced', 'green') : pill('optional', 'amber')} ${p.hsts ? pill('HSTS', 'green') : ''}</dd>
         <dt>IP mode</dt><dd>${p.ip_mode === 'allowlist' ? pill('allowlist only', 'amber') : pill('open', 'slate')}</dd>
         <dt>Countries</dt><dd>${p.geo_enabled ? `${pill(p.geo_mode === 'allow' ? 'allow only' : 'block', 'amber')} ${esc(p.countries.join(', ') || '—')}` : pill('off', 'slate')}</dd>

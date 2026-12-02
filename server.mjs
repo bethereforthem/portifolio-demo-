@@ -110,7 +110,8 @@ const DEVICE_COOKIE = `${COOKIE_PREFIX}tb_device`;
 const DEVICE_MAX_AGE = 400 * 24 * 60 * 60; // browsers cap cookies at 400 days
 
 // While the IP allowlist or country rules block a visitor, only these paths stay
-// reachable, and only when some users are exempt, so an exempt user can log in.
+// reachable, so an administrator (or an exempt user) can still log in; everyone
+// else is refused by /api/login itself.
 const LOGIN_FLOW = new Set(["/login.html", "/mfa.html", "/api/login", "/api/logout", "/api/mfa", "/api/mfa/verify", "/favicon.ico"]);
 
 // Content Security Policy: only this site and the CDNs the pages actually use.
@@ -571,15 +572,23 @@ async function handleLogin(req, res) {
     return sendJson(res, 401, { error: "Invalid email or password." });
   }
 
-  // The visitor reached this page only because exempt users may log in from
-  // restricted networks / countries: everyone else is turned away here.
+  // The visitor reached this page only because administrators and exempt users
+  // may log in from restricted networks / countries: everyone else is turned away
+  // here. An administrator must also finish MFA (next step) before the country
+  // and allowlist rules stop applying to them.
   const restricted = req.sec?.restricted;
-  if (restricted && !access.accessState().exempt.has(data.user.id)) {
+  const { exempt, admins } = access.accessState();
+  const hasMfa = (data.user.factors ?? []).some((f) => f.status === "verified");
+  const canPass = exempt.has(data.user.id) || (admins.has(data.user.id) && hasMfa);
+  if (restricted && !canPass) {
     await adminClient().auth.admin.signOut(data.session.access_token, "local").catch(() => {});
     await logSecurityEvent({ userId: data.user.id, event: "login_blocked", ip: clientIp(req), details: restricted });
     req.sec.decision = "denied";
     req.sec.reason = restricted;
-    return sendJson(res, 403, { error: access.DENY_MESSAGES[restricted] ?? "Access denied." });
+    const message = admins.has(data.user.id)
+      ? "Administrators can sign in from a restricted network or country only with MFA. Turn on MFA from an allowed location first."
+      : (access.DENY_MESSAGES[restricted] ?? "Access denied.");
+    return sendJson(res, 403, { error: message });
   }
 
   clearAttempts(throttleKey);
@@ -588,8 +597,7 @@ async function handleLogin(req, res) {
   await startSession(req, data.user, data.session);
   await logSecurityEvent({ userId: data.user.id, event: "login", ip: clientIp(req) });
   console.log(`[auth] login: ${email}`);
-  const mfaRequired = (data.user.factors ?? []).some((f) => f.status === "verified");
-  sendJson(res, 200, { ok: true, mfaRequired, user: { name: data.user.user_metadata?.full_name ?? "" } });
+  sendJson(res, 200, { ok: true, mfaRequired: hasMfa, user: { name: data.user.user_metadata?.full_name ?? "" } });
 }
 
 async function handleLogout(req, res) {
@@ -781,6 +789,7 @@ function deny(req, res, reason, status = 403) {
   const message = access.DENY_MESSAGES[reason] ?? "Access denied.";
   if (sec.path?.startsWith("/api/")) return sendJson(res, status, { error: message, reason });
   const showDevice = reason.startsWith("device_");
+  const adminLogin = ["ip_not_allowlisted", "country_blocked", "country_unknown"].includes(reason);
   if (reason === "login_required") {
     const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/login.html"><title>Log in</title></head><body><a href="/login.html">Log in</a></body></html>`;
     res.writeHead(401, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
@@ -796,7 +805,7 @@ dt{color:#94a3b8}dd{margin:0;color:#7dd3fc;word-break:break-all}.k{color:#38bdf8
 ${showDevice ? "<p>Give the device code below to an administrator so they can approve this device, then reload this page.</p>" : "<p>If you believe this is a mistake, contact the site administrator with the details below.</p>"}
 <dl><dt>Reason</dt><dd>${escapeHtml(reason)}</dd><dt>Your IP</dt><dd>${escapeHtml(sec.ip ?? "unknown")}</dd>
 <dt>Country</dt><dd>${escapeHtml(sec.country ?? "unknown")}</dd>${sec.mac ? `<dt>MAC address</dt><dd>${escapeHtml(sec.mac.toUpperCase())}</dd>` : ""}<dt>Device code</dt><dd>${escapeHtml(sec.deviceCode ?? "—")}</dd>
-<dt>Time</dt><dd>${new Date().toISOString()}</dd></dl></main></body></html>`;
+<dt>Time</dt><dd>${new Date().toISOString()}</dd></dl>${adminLogin ? `<p style="margin:20px 0 0;font-size:13px"><a href="/login.html" style="color:#38bdf8">Site administrator? Log in</a></p>` : ""}</main></body></html>`;
   res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
   res.end(req.method === "HEAD" ? undefined : body);
 }
@@ -900,9 +909,12 @@ async function gate(req, res) {
     // 4. Site-wide IP, country and device rules.
     sec.device = await access.findDevice(deviceHash);
     let decision = access.evaluateAccess(state, { ip: sec.ip, country: sec.country, device: sec.device });
-    if (!decision.allow && decision.exemptable && state.exempt.size > 0) {
+    if (!decision.allow && decision.exemptable && (state.exempt.size > 0 || state.admins.size > 0)) {
       const auth = await getAuth(req, res);
-      if (auth) decision = access.evaluateAccess(state, { ip: sec.ip, country: sec.country, device: sec.device, userId: auth.user.id });
+      if (auth) {
+        const who = { ip: sec.ip, country: sec.country, device: sec.device, userId: auth.user.id, mfa: auth.aal === "aal2" };
+        decision = access.evaluateAccess(state, who);
+      }
       if (!decision.allow && (LOGIN_FLOW.has(path) || path.startsWith("/assets/"))) {
         sec.restricted = decision.reason;
         decision = { allow: true, reason: "login_flow" };
